@@ -91,10 +91,73 @@ def lyrics(
     console.print(f"\nNext: [bold]python -m paattu generate {run.path}[/]")
 
 
+def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed: int | None = None,
+                import_zip: Path | None = None, model: str = "", steps: int = 8) -> Run:
+    from . import generate as gen  # noqa: PLC0415
+    from .lyrics_qa import qa_run  # noqa: PLC0415
+
+    try:
+        run = open_run(run_ref)
+    except FileNotFoundError as e:
+        _fail(str(e))
+    brief = run.brief()
+
+    if import_zip:
+        files = gen.import_takes(import_zip, run.takes_dir)
+        console.print(f"[green]Imported {len(files)} takes[/] into {run.takes_dir}")
+        return run
+
+    tamil_text = tanglish_text = ""
+    if not brief.instrumental:
+        if not run.lyrics_ta.exists():
+            _fail(f"no lyrics in {run.path}; run `python -m paattu lyrics BRIEF` first")
+        rep = qa_run(run, brief)  # re-check after manual edits
+        print_qa(rep)
+        if not rep.ok:
+            _fail("fix the lyrics (see errors above) and re-run generate")
+        tamil_text = run.lyrics_ta.read_text(encoding="utf-8")
+        tanglish_text = run.lyrics_tanglish.read_text(encoding="utf-8") if run.lyrics_tanglish.exists() else ""
+
+    try:
+        b = gen.get_backend(backend)
+    except gen.GenerationError as e:
+        _fail(str(e))
+    model = model or gen.DEFAULT_MODEL.get(b.name, "acestep-v15-turbo")
+    job = gen.build_job(run, brief, takes, seed, b.name, tamil_text, tanglish_text, steps=steps, model=model)
+    console.print(f"Backend [bold]{b.name}[/]: {b.available()[1]}")
+    console.print(f"Caption: {job['caption']}")
+    console.print(f"Model {model}; {takes} takes, seeds {job['base_seed']}..{job['base_seed'] + takes - 1}, {job['duration']} s, {job['bpm']} bpm")
+    if b.name == "colab":
+        gen.run_generation(run, job, b)
+        console.print(
+            f"\nWrote [cyan]{run.job_file}[/]. Open notebooks/acestep_colab.ipynb in Google Colab (T4 GPU),\n"
+            f"upload job.json, run all, download takes.zip, then:\n"
+            f"  [bold]python -m paattu generate {run.path} --backend colab --import takes.zip[/]"
+        )
+        raise typer.Exit(0)
+    try:
+        with console.status("Generating takes (Space queue can take a few minutes per take)..."):
+            files = gen.run_generation(run, job, b)
+    except gen.GenerationError as e:
+        _fail(f"{e}\nTip: try --backend colab, or set HF_TOKEN for more ZeroGPU quota.")
+    for f in files:
+        console.print(f"  [green]+[/] {f.relative_to(run.path)}")
+    return run
+
+
 @app.command()
-def generate(run: Path, takes: int = 4, backend: str = "auto") -> None:
+def generate(
+    run: str = typer.Argument(..., help="Run folder (path, name, or unique part of the name)"),
+    takes: int = typer.Option(4, min=1, max=8, help="Number of takes (different seeds)"),
+    backend: str = typer.Option("auto", help="auto|hf_space|local|colab"),
+    seed: int = typer.Option(None, help="Base seed (take i uses seed+i). Random if omitted."),
+    model: str = typer.Option("", help="ACE-Step model (default: xl-turbo on hf_space, turbo locally/Colab)"),
+    steps: int = typer.Option(8, help="Diffusion steps (turbo: 8)"),
+    import_zip: Path = typer.Option(None, "--import", help="Import takes.zip from the Colab notebook"),
+) -> None:
     """Generate N takes for RUN."""
-    _todo("generate")
+    r = do_generate(run, takes, backend, seed, import_zip, model, steps)
+    console.print(f"\nNext: [bold]python -m paattu score {r.path}[/]")
 
 
 @app.command()
@@ -116,6 +179,13 @@ def make(brief: Path) -> None:
 
 
 @app.command("space-info")
-def space_info(space: str = "") -> None:
-    """Print the Hugging Face Space API."""
-    _todo("space-info")
+def space_info(space: str = typer.Option("", help="Space id (default: ACESTEP_SPACE or ACE-Step/Ace-Step-v1.5)")) -> None:
+    """Print the Hugging Face Space API so data/acestep_space_map.yaml can be mapped."""
+    from .generate import SPACE_MAP, space_api  # noqa: PLC0415
+
+    try:
+        text = space_api(space)
+    except Exception as e:
+        _fail(f"could not reach Space: {e}")
+    print(text)
+    console.print(f"\nArgument mapping lives in [cyan]{SPACE_MAP}[/].")

@@ -1,6 +1,8 @@
 # OPTIONAL - large downloads (>2 GB). Only for the local ACE-Step backend and demucs stems.
-# Install CUDA torch first (pick the index matching your driver, see README):
-#   .venv\Scripts\pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
-# Then:
+# 1) CUDA torch first (pick the index for your driver, see README):
+#      .venv\Scripts\pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
+# 2) ACE-Step 1.5 (MIT) from source - models (~10 GB) download on first use:
+#      git clone https://github.com/ACE-Step/ACE-Step-1.5.git ..\ACE-Step-1.5
+#      .venv\Scripts\pip install -e ..\ACE-Step-1.5
+# 3) Then this file:
 demucs==4.0.1
-git+https://github.com/ace-step/ACE-Step-1.5.git
