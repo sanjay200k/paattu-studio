@@ -23,6 +23,33 @@ RUNS_DIR = ROOT / "runs"
 load_dotenv(ROOT / ".env")
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")  # Windows without Developer Mode
 
+# Local ACE-Step (separate venv next to the project, everything on the project drive)
+WORKSPACE = ROOT.parent
+GENERATOR_SCRIPT = NOTEBOOKS_DIR / "colab_generate.py"  # shared with the Colab notebook
+
+
+def _path_env(name: str, default: Path) -> Path:
+    v = (os.getenv(name) or "").strip()
+    return Path(v) if v else default
+
+
+def acestep_root() -> Path:
+    return _path_env("ACESTEP_ROOT", WORKSPACE / "ACE-Step-1.5")
+
+
+def acestep_python() -> Path:
+    venv = _path_env("ACESTEP_VENV", WORKSPACE / "acestep-venv")
+    return venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def model_cache() -> Path:
+    return _path_env("PAATTU_MODEL_CACHE", WORKSPACE / "model_cache")
+
+
+def music_backend() -> str:
+    return (os.getenv("MUSIC_BACKEND") or "local").strip().lower() or "local"
+
+
 LENGTH_SECONDS = {"intro": 15, "short": 60, "full": 180}
 
 # Quality bar (see README)

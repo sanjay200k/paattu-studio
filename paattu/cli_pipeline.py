@@ -247,6 +247,8 @@ def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed
         b = gen.get_backend(backend)
     except gen.GenerationError as e:
         _fail(str(e))
+    if b.name == "local":
+        b.log = lambda line: console.print(line, markup=False, highlight=False, soft_wrap=True)
     model = model or gen.DEFAULT_MODEL.get(b.name, "acestep-v15-turbo")
     job = gen.build_job(run, brief, takes, seed, b.name, tamil_text, tanglish_text, steps=steps, model=model)
     console.print(f"Backend [bold]{b.name}[/]: {b.available()[1]}")
@@ -262,10 +264,17 @@ def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed
         )
         raise typer.Exit(0)
     try:
-        with console.status("Generating takes (Space queue can take a few minutes per take)..."):
+        if b.name == "local":
+            console.print("Generating on this PC (first run downloads ~10 GB of weights; full log: "
+                          f"{run.path / 'local_generate.log'})", markup=False, soft_wrap=True)
             files = gen.run_generation(run, job, b)
+        else:
+            with console.status("Generating takes (Space queue can take a few minutes per take)..."):
+                files = gen.run_generation(run, job, b)
     except gen.GenerationError as e:
-        _fail(f"{e}\nTip: try --backend colab, or set HF_TOKEN for more ZeroGPU quota.")
+        tip = ("Tip: close GPU-heavy apps (browser, Discord) and retry, or use --backend colab."
+               if b.name == "local" else "Tip: try --backend local or --backend colab.")
+        _fail(f"{e}\n{tip}")
     for f in files:
         console.print(f"  [green]+[/] {f.relative_to(run.path)}")
     run.mark_stage("generate")
@@ -276,9 +285,9 @@ def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed
 def generate(
     run: str = typer.Argument(..., help="Run folder (path, name, or unique part of the name)"),
     takes: int = typer.Option(4, min=1, max=8, help="Number of takes (different seeds)"),
-    backend: str = typer.Option("auto", help="auto|hf_space|local|colab"),
+    backend: str = typer.Option("auto", help="auto (= MUSIC_BACKEND, default local) | local | hf_space | colab"),
     seed: int = typer.Option(None, help="Base seed (take i uses seed+i). Random if omitted."),
-    model: str = typer.Option("", help="ACE-Step model (default: xl-turbo on hf_space, turbo locally/Colab)"),
+    model: str = typer.Option("", help="ACE-Step model (default: 2B turbo locally, xl-turbo on hf_space/Colab)"),
     steps: int = typer.Option(8, help="Diffusion steps (turbo: 8)"),
     import_zip: Path = typer.Option(None, "--import", help="Import takes.zip from the Colab notebook"),
     override_qa: bool = typer.Option(False, "--override-qa", help="Continue even if lyrics QA has errors"),
@@ -492,7 +501,7 @@ def continue_pipeline(run: Run, *, takes: int = 4, backend: str = "auto", lyrics
 def make(
     brief: Path = typer.Argument(..., help="Brief YAML file"),
     takes: int = typer.Option(4, min=1, max=8),
-    backend: str = typer.Option("auto", help="Music backend: auto|hf_space|local|colab"),
+    backend: str = typer.Option("auto", help="Music backend: auto (= MUSIC_BACKEND, default local) | local | hf_space | colab"),
     lyrics_backend: str = typer.Option("auto", help="auto|gemini|groq|ollama|manual"),
     seed: int = typer.Option(None),
     video: bool = typer.Option(True, "--video/--no-video"),
@@ -518,7 +527,7 @@ def make(
 def resume(
     run: str = typer.Argument(..., help="Run folder (path, name, or unique part)"),
     takes: int = typer.Option(4, min=1, max=8),
-    backend: str = typer.Option("auto", help="Music backend: auto|hf_space|local|colab"),
+    backend: str = typer.Option("auto", help="Music backend: auto (= MUSIC_BACKEND, default local) | local | hf_space | colab"),
     lyrics_backend: str = typer.Option("auto", help="auto|gemini|groq|ollama|manual (only if lyrics are missing)"),
     seed: int = typer.Option(None),
     video: bool = typer.Option(True, "--video/--no-video"),
@@ -596,6 +605,47 @@ def runs_cmd(limit: int = typer.Option(15, help="How many recent runs to show"))
         color = "green" if res.startswith(("PASS", "QA ok")) else ("red" if "FAIL" in res else "white")
         t.add_row(r.name, r.last_stage(), f"[{color}]{escape(res)}[/]")
     console.print(t)
+
+
+@app.command("local-test")
+def local_test(
+    duration: int = typer.Option(30, min=10, max=240, help="Seconds of music"),
+    steps: int = typer.Option(8, help="Inference steps"),
+    seed: int = typer.Option(42),
+) -> None:
+    """Generate one instrumental test take on this PC's GPU and report time + VRAM peak."""
+    import json  # noqa: PLC0415
+    import time  # noqa: PLC0415
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from . import config  # noqa: PLC0415
+    from . import generate as gen  # noqa: PLC0415
+    from .brief import Brief  # noqa: PLC0415
+
+    b = gen.LocalBackend(log=lambda line: console.print(line, markup=False, highlight=False, soft_wrap=True))
+    ok, why = b.available()
+    if not ok:
+        _fail(why)
+    brief = Brief(preset="reel_background", title="local test", length="short")
+    job = gen.build_job(SimpleNamespace(name="local-test"), brief, 1, seed, "local", steps=steps,
+                        model=gen.DEFAULT_MODEL["local"])
+    job["duration"] = duration
+    out = config.model_cache() / "local_test" / "takes"
+    b.log_file = out.parent / "local_generate.log"
+    console.print(f"Test: {duration} s instrumental, {steps} steps, {job['model']}; caption: {job['caption']}",
+                  markup=False, soft_wrap=True)
+    t0 = time.monotonic()
+    try:
+        files = b.generate(job, out)
+    except gen.GenerationError as e:
+        _fail(f"{e}")
+    secs = time.monotonic() - t0
+    meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+    t = meta["takes"][0]
+    console.print(f"\n[bold green]OK[/] {files[0]}", soft_wrap=True)
+    console.print(f"Generation {t.get('seconds', 0):.0f} s (wall clock incl. model load {secs:.0f} s), "
+                  f"VRAM peak {meta.get('vram_peak_gb', 0):.2f} GB on {meta.get('gpu')}"
+                  + (f"; fallbacks: {', '.join(t['fallbacks'])}" if t.get("fallbacks") else ""))
 
 
 @app.command("space-info")

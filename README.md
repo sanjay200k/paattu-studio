@@ -53,14 +53,57 @@ In PyCharm, set the interpreter to `.venv\Scripts\python.exe`, then run `python 
 
 With no lyrics key, `lyrics` falls back to **manual mode**. It writes `prompt.txt`; you paste it into any free chatbot and save the reply to `response.txt`.
 
-### Optional: local GPU (CUDA torch, ACE-Step, demucs). Large download, over 2 GB
+### Local GPU setup (default music backend)
+
+Music is generated on this PC by ACE-Step 1.5, which lives in its **own venv next to the project**. paattu's `.venv` stays small and free of version clashes (gradio, numpy, typer). paattu runs `notebooks/colab_generate.py` with that venv as a subprocess, the same script the Colab notebook uses. Everything goes on the project drive, nothing on C:.
+
+```
+F:\AI automation\paattu-studio\
+  Main_content\          this repo (.venv = paattu only)
+  ACE-Step-1.5\          official ACE-Step checkout
+  acestep-venv\          Python 3.11 + torch 2.7.1+cu128 + ACE-Step (about 6 GB)
+  model_cache\           checkpoints\ (2B turbo + VAE + text encoder + LM, 10.1 GB), hf\, tmp\, uv-cache\
+  tools\uv\             standalone uv.exe
+```
+
+Install (PowerShell, from `F:\AI automation\paattu-studio`; total download about 14.6 GB):
 
 ```powershell
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
-git clone https://github.com/ACE-Step/ACE-Step-1.5.git ..\ACE-Step-1.5
-pip install -e ..\ACE-Step-1.5           # models (about 10 GB) download on first use
-pip install -r requirements-gpu.txt      # demucs for stems
+$B = "F:\AI automation\paattu-studio"
+$env:UV_CACHE_DIR = "$B\model_cache\uv-cache"; $env:TMP = "$B\model_cache\tmp"; $env:TEMP = $env:TMP
+# uv without installing anything on C:
+Invoke-WebRequest https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip -OutFile uv.zip
+Expand-Archive uv.zip "$B\tools\uv"; Remove-Item uv.zip
+git clone --depth 1 https://github.com/ACE-Step/ACE-Step-1.5.git "$B\ACE-Step-1.5"
+& "$B\tools\uv\uv.exe" venv --python 3.11 "$B\acestep-venv"
+cd "$B\ACE-Step-1.5"
+# uv honours ACE-Step's pyproject sources: torch 2.7.1+cu128 on Windows (needs driver CUDA >= 12.8)
+& "$B\tools\uv\uv.exe" pip install --python "$B\acestep-venv\Scripts\python.exe" -e .
 ```
+
+`.env`. These are also the defaults when the folders sit next to the project:
+
+```
+MUSIC_BACKEND=local
+ACESTEP_VENV=F:\AI automation\paattu-studio\acestep-venv
+ACESTEP_ROOT=F:\AI automation\paattu-studio\ACE-Step-1.5
+PAATTU_MODEL_CACHE=F:\AI automation\paattu-studio\model_cache
+HF_HOME=F:\AI automation\paattu-studio\model_cache\hf
+```
+
+Check it, then make a 30 s test take (the first run downloads the 10.1 GB of weights):
+
+```powershell
+python -m paattu doctor          # torch CUDA OK, GPU, VRAM, ACE-Step import, model cached, cache path
+python -m paattu local-test      # one 30 s instrumental take: time + VRAM peak
+```
+
+**4 GB VRAM (GTX 1650)**: the default model is the 2B `acestep-v15-turbo`, with ACE-Step's tier-1 recipe: CPU offload of the text encoder, VAE and DiT, int8 weight-only quantisation, batch 1, no LM, and `empty_cache()` between takes.
+
+- **dtype:** ACE-Step uses fp16 on pre-Ampere GPUs, but on the GTX 1650 that overflowed and produced NaN latents (silent output). The generator therefore uses **bfloat16** on GPUs older than Ampere (`--dtype auto`; override with `PAATTU_DTYPE=float32|float16|bfloat16`). bf16 is emulated on Turing, so it's slower, but it needs the same memory as fp16. float32 needs about twice the CPU RAM with offload (too much for 16 GB with other apps open), so it's only an automatic fallback if a take still comes out NaN.
+- **Measured on this PC** (GTX 1650 4 GB, 16 GB RAM, 2026-12-16): a 30 s instrumental at 8 steps took **534 s to generate** (977 s wall clock including about 6 min of model loading), with a **VRAM peak of 3.47 GB**. The first run also downloads the 10.1 GB of weights (about 45 min at 5 MB/s). If a take runs out of GPU memory it retries automatically. Each step is used once, in this order: fewer inference steps (8 → 4), then a shorter duration (×0.75), then more CPU offload (VAE decode on CPU, ACE-Step save-memory mode), then a smaller model. A take that still fails is skipped and the run carries on. Every fallback is listed under **Generation** in `report.md`, and the full subprocess log is in `RUN\local_generate.log`. Close browsers, Discord and the NVIDIA overlay first: they use 1 to 1.5 GB of the 4 GB, and several GB of RAM that the CPU offload needs.
+
+Optional: `requirements-gpu.txt` adds demucs for `--stems`. Install it into paattu's `.venv` only if you want stems.
 
 ---
 
@@ -81,6 +124,7 @@ All commands are `python -m paattu <command>`. A `RUN` argument can be the full 
 | `resume RUN [same options as make] [--import takes.zip]` | continues RUN from its last completed stage (lyrics → approve → generate → score → pick) using the files already in the folder |
 | `report [RUN]` | prints `report.md` of RUN, or of the latest run (shows QA status and the next stage if there is no report yet) |
 | `runs [--limit 15]` | lists recent runs with their last stage and PASS/FAIL |
+| `local-test [--duration 30]` | generates one instrumental test take on this PC and prints the time and VRAM peak |
 | `space-info [--space ID]` | prints the Hugging Face Space API so you can update `data/acestep_space_map.yaml` |
 
 ### Examples
@@ -177,14 +221,15 @@ runs/20261216-114311_birthday-priya/
 
 | your situation | use |
 |---|---|
-| No GPU, or under 4 GB (**this machine: GTX 1650, 4 GB**) | `hf_space` with `HF_TOKEN` set; `colab` when the quota runs out |
-| 6–8 GB NVIDIA | `local` works: DiT-only, CPU offload, int8, batch 1. Expect a few minutes per take |
+| 4 GB NVIDIA (**this machine: GTX 1650**) | `local` (default): 2B turbo, everything offloaded + int8, OOM fallbacks |
+| 6–8 GB NVIDIA | `local`: same low-VRAM recipe, more headroom |
+| No usable GPU | `--backend colab` (free T4) or `--backend hf_space` |
 | 12 GB+ NVIDIA | `local`, fastest and unlimited |
 | Want the best quality | `hf_space` (it serves `acestep-v15-xl-turbo`), or `--model acestep-v15-xl-turbo` locally on 16 GB+ |
 
-- `auto` tries **hf_space → local → colab**.
+- `auto` means `MUSIC_BACKEND` from `.env`, **default `local`**. `hf_space` and `colab` are only used when you pass `--backend hf_space` or `--backend colab`.
 - **hf_space**: the official Space `ACE-Step/Ace-Step-v1.5` runs on ZeroGPU. Each call reserves about 180 s of GPU time. **Anonymous users run out after about one call per day.** A free HF account token gives much more quota, and HF PRO more again. Argument names are mapped in `data/acestep_space_map.yaml`, last verified 2026-12-16. If the Space changes, run `space-info` and update the map.
-- **local**: needs CUDA torch and the `acestep` package (see the optional install). Under 8 GB VRAM it uses ACE-Step's low-VRAM settings automatically: DiT-only (no LM), `offload_to_cpu`, int8. It does install on a 4 GB card, but generation is slow.
+- **local**: the separate ACE-Step venv (see "Local GPU setup"). Under 7 GB VRAM it uses ACE-Step's low-VRAM tier automatically, with the OOM fallbacks described there.
 - **colab**: free T4 (16 GB). `notebooks/acestep_colab.ipynb` reads your `job.json`, so the seeds, lyrics and caption are identical to what a local run would use. See the next section.
 
 ### Colab (free T4), step by step
@@ -241,6 +286,8 @@ The suite covers brief validation, presets, lyrics prompt/parsing (with mocked b
 ## Troubleshooting
 
 - `You have exceeded your ZeroGPU quota`, or `Model not fully initialized` from the Space: set `HF_TOKEN` in `.env`, wait for the reset, or use `--backend colab`.
+- Local: `Generation produced NaN or Inf latents ... float16`: this is fp16 overflow on a pre-Ampere GPU. Keep `--dtype auto` (bf16) or set `PAATTU_DTYPE=float32` if you have the RAM. (ACE-Step's own hint mentions `ACESTEP_DTYPE`, but nothing in ACE-Step reads that variable.)
+- Local is very slow, or the PC freezes during model load: it is swapping. Close RAM-heavy apps, because the CPU offload keeps the model weights in RAM (several GB).
 - Colab `requires a different Python: 3.13`: you have an old notebook. Re-upload `notebooks\acestep_colab.ipynb` (the current one installs into a Python 3.11 venv).
 - `Model not fully initialized`: the Space only loads `acestep-v15-xl-turbo`, so keep that as the hf_space model (the default).
 - Whisper recall is low even though the vocals sound clear: install demucs (`requirements-gpu.txt`) and listen to `--stems` output. Dense mixes hurt recognition, and the Tamil vs Tanglish script choice matters too, so compare the two takes in a `both` run.

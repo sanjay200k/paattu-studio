@@ -1,14 +1,16 @@
 """Music generation with ACE-Step 1.5 (MIT) through pluggable backends.
 
-auto order: hf_space -> local -> colab
-  hf_space  gradio_client against the ACE-Step Space (ACESTEP_SPACE, data/acestep_space_map.yaml)
-  local     the acestep package on this machine's GPU (low-VRAM settings under 8 GB)
-  colab     writes job.json + notebook; import the returned zip with --import
+auto = MUSIC_BACKEND from .env (default: local)
+  local     this PC's GPU: notebooks/colab_generate.py run by the separate ACE-Step venv
+            (ACESTEP_VENV, ACESTEP_ROOT, PAATTU_MODEL_CACHE); 4 GB-VRAM settings + OOM fallbacks
+  hf_space  optional: gradio_client against the ACE-Step Space (ACESTEP_SPACE)
+  colab     optional: writes job.json for notebooks/acestep_colab.ipynb; import with --import
 """
 from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import random
 import shutil
 import subprocess
@@ -26,7 +28,7 @@ from .lyrics import model_lyrics
 
 DEFAULT_SPACE = "ACE-Step/Ace-Step-v1.5"
 SPACE_MAP = config.DATA_DIR / "acestep_space_map.yaml"
-DEFAULT_MODEL = {"hf_space": "acestep-v15-xl-turbo", "local": "acestep-v15-turbo",
+DEFAULT_MODEL = {"hf_space": "acestep-v15-xl-turbo", "local": "acestep-v15-turbo",  # 2B turbo fits 4 GB
                  "colab": "acestep-v15-xl-turbo"}  # colab_generate.py falls back to turbo on small GPUs / OOM
 MODEL_TAGS = {"inst": "[Instrumental]", "pre-chorus": "[Pre-Chorus]"}
 
@@ -195,57 +197,125 @@ class HFSpaceBackend:
 
 
 # --------------------------------------------------------------------------- local
+KEY_LINE_PREFIXES = ("take ", "  CUDA", "  skipped", "loading ", "loaded ", "could not load", "falling back",
+                     "recovery", "will download", "total download", "model weights", "ERROR", "GPU:", "job ",
+                     "[Model Download]")
+
+
+def local_env(cache: Path | None = None) -> dict[str, str]:
+    """Environment for the ACE-Step subprocess: every cache and temp dir under the model cache."""
+    cache = Path(cache or config.model_cache())
+    tmp = cache / "tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env.update({
+        "HF_HOME": str(cache / "hf"),
+        "HF_HUB_CACHE": str(cache / "hf" / "hub"),
+        "ACESTEP_CHECKPOINTS_DIR": str(cache / "checkpoints"),
+        "ACESTEP_TMPDIR": str(tmp), "TMP": str(tmp), "TEMP": str(tmp), "TMPDIR": str(tmp),
+        "TORCH_HOME": str(cache / "torch"), "TRITON_CACHE_DIR": str(cache / "triton"),
+        "PIP_CACHE_DIR": str(cache / "pip-cache"), "UV_CACHE_DIR": str(cache / "uv-cache"),
+        "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "HF_HUB_DISABLE_SYMLINKS_WARNING": "1",
+        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+    })
+    return env
+
+
+def local_command(job_path: Path, out_dir: Path, model: str = "", steps: int = 0) -> list[str]:
+    cmd = [str(config.acestep_python()), str(config.GENERATOR_SCRIPT), str(job_path), "--out", str(out_dir),
+           "--zip", "", "--cache", str(config.model_cache()), "--project-root", str(config.acestep_root())]
+    if model:
+        cmd += ["--model", model]
+    if steps:
+        cmd += ["--steps", str(steps)]
+    return cmd
+
+
+def model_cached(model: str = "acestep-v15-turbo", cache: Path | None = None) -> bool:
+    ck = Path(cache or config.model_cache()) / "checkpoints"
+    parts = [model, "vae", "Qwen3-Embedding-0.6B", "acestep-5Hz-lm-1.7B"]
+    return all((ck / p).is_dir() and any((ck / p).glob("*.safetensors*")) for p in parts)
+
+
+def probe_local(timeout: int = 180) -> dict:
+    """Ask the ACE-Step venv for torch/CUDA/GPU/acestep status (JSON). {} + error if it can't run."""
+    py = config.acestep_python()
+    if not py.exists():
+        return {"error": f"ACE-Step venv not found: {py}"}
+    try:
+        r = subprocess.run([str(py), str(config.GENERATOR_SCRIPT), "--probe"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=timeout, env=local_env())
+    except subprocess.TimeoutExpired:
+        return {"error": "probe timed out"}
+    line = next((l for l in reversed(r.stdout.splitlines()) if l.startswith("{")), "")
+    try:
+        return json.loads(line)
+    except json.JSONDecodeError:
+        return {"error": (r.stderr or r.stdout)[-400:]}
+
+
 @dataclass
 class LocalBackend:
+    """Runs notebooks/colab_generate.py with the separate ACE-Step venv (keeps paattu's .venv clean)."""
     name: str = "local"
+    log: Any = print          # callable(str) for progress lines
+    log_file: Path | None = None
 
     def available(self) -> tuple[bool, str]:
-        if importlib.util.find_spec("acestep") is None:
-            return False, "acestep not installed (see requirements-gpu.txt)"
+        py, root = config.acestep_python(), config.acestep_root()
+        if not py.exists():
+            return False, f"ACE-Step venv missing ({py}); see README 'Local GPU setup'"
+        if not (root / "acestep").is_dir():
+            return False, f"ACE-Step checkout missing ({root})"
         gpu = config.detect_gpu()
-        if not gpu.torch_cuda:
-            return False, "acestep installed but torch CUDA unavailable"
-        mode = "low-VRAM: DiT-only, CPU offload, int8" if gpu.low_vram else "full"
-        return True, f"{gpu.name} {gpu.vram_mb} MB ({mode})"
+        if not gpu.has_gpu:
+            return False, "no NVIDIA GPU detected"
+        cached = "model cached" if model_cached() else "model downloads on first run (~10 GB)"
+        return True, f"{gpu.name} {gpu.vram_mb} MB, venv {py.parent.parent.name}, {cached}"
 
     def generate(self, job: dict, out_dir: Path) -> list[Path]:
         ok, why = self.available()
         if not ok:
             raise GenerationError(why)
-        from acestep.handler import AceStepHandler  # noqa: PLC0415
-        from acestep.inference import GenerationConfig, GenerationParams, generate_music  # noqa: PLC0415
-        from acestep.llm_inference import LLMHandler  # noqa: PLC0415
-
-        low = config.detect_gpu().low_vram
-        dit = AceStepHandler()
-        init_kw: dict[str, Any] = {"project_root": config.env("ACESTEP_ROOT", str(config.ROOT)),
-                                   "config_path": job.get("model", "acestep-v15-turbo"), "device": "cuda"}
-        if low:
-            init_kw |= {"offload_to_cpu": True, "quantization": "int8_weight_only"}
-        try:
-            dit.initialize_service(**init_kw)
-        except TypeError:  # older signature without quantization
-            init_kw.pop("quantization", None)
-            dit.initialize_service(**init_kw)
-        llm = LLMHandler()  # not initialised: DiT-only mode (required under ~6 GB VRAM)
-        tmp = out_dir / "_raw"
-        tmp.mkdir(parents=True, exist_ok=True)
-        out: list[Path] = []
-        for take in job["takes"]:
-            params = GenerationParams(
-                caption=job["caption"], lyrics=take["lyrics"], instrumental=job["instrumental"],
-                vocal_language=job["vocal_language"], bpm=job["bpm"], duration=job["duration"],
-                timesignature=job["timesignature"], inference_steps=job["inference_steps"],
-                shift=job["shift"], seed=take["seed"], thinking=False,
-                use_cot_metas=False, use_cot_caption=False, use_cot_language=False,
-            )
-            cfg = GenerationConfig(batch_size=1, use_random_seed=False, seeds=[take["seed"]], audio_format="wav")
-            res = generate_music(dit, llm, params, cfg, save_dir=str(tmp))
-            if not res.success or not res.audios:
-                raise GenerationError(f"local generation failed for take {take['index']}: {res.error}")
-            out.append(to_wav(Path(res.audios[0]["path"]), take_path(out_dir, take["index"])))
-        shutil.rmtree(tmp, ignore_errors=True)
-        return out
+        out_dir.mkdir(parents=True, exist_ok=True)
+        job_path = out_dir / "_job.json"
+        job_path.write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
+        log_file = self.log_file or (out_dir.parent / "local_generate.log")
+        cmd = local_command(job_path, out_dir, steps=0)
+        tail: list[str] = []
+        with open(log_file, "w", encoding="utf-8") as lf:
+            # cwd = model cache: ACE-Step writes .cache/acestep/ scratch files into the working dir
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                 encoding="utf-8", errors="replace", env=local_env(), bufsize=1,
+                                 cwd=str(config.model_cache()))
+            try:
+                assert p.stdout is not None
+                for line in p.stdout:
+                    lf.write(line)
+                    lf.flush()
+                    s = line.rstrip()
+                    tail = (tail + [s])[-25:]
+                    if s.startswith(KEY_LINE_PREFIXES) or "takes generated" in s:
+                        self.log(s)
+                rc = p.wait()
+            except KeyboardInterrupt:
+                p.terminate()
+                raise
+        job_path.unlink(missing_ok=True)
+        meta_p = out_dir / "meta.json"
+        meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.exists() else {}
+        files = [out_dir / t["file"] for t in meta.get("takes", []) if (out_dir / t["file"]).exists()]
+        job["generation"] = {k: meta.get(k) for k in ("gpu", "vram_gb", "vram_peak_gb", "total_seconds")}
+        job["generation"]["fallbacks"] = {f"take_{t['index']:02d}": t.get("fallbacks", [])
+                                          for t in meta.get("takes", []) + meta.get("failed", []) if t.get("fallbacks")}
+        job["generation"]["failed"] = [f"take_{t['index']:02d}: {t.get('error', '')}" for t in meta.get("failed", [])]
+        if not files:
+            raise GenerationError(f"local generation produced no takes (exit {rc}). Last log lines:\n"
+                                  + "\n".join(tail[-12:]) + f"\nFull log: {log_file}")
+        for f in files:  # 48 kHz 16-bit stereo like the other backends
+            tmp = to_wav(f, f.with_name(f.stem + "_48k.wav"))
+            tmp.replace(f)
+        return files
 
 
 # --------------------------------------------------------------------------- colab
@@ -368,7 +438,7 @@ def import_takes(zip_path: Path, out_dir: Path, job: dict | None = None) -> list
 
 # --------------------------------------------------------------------------- selection
 BACKENDS: dict[str, type] = {"hf_space": HFSpaceBackend, "local": LocalBackend, "colab": ColabBackend}
-AUTO_ORDER = ["hf_space", "local", "colab"]
+AUTO_ORDER = ["local", "hf_space", "colab"]  # display order; auto = MUSIC_BACKEND (default local)
 
 
 def backend_status() -> dict[str, tuple[bool, str]]:
@@ -376,15 +446,20 @@ def backend_status() -> dict[str, tuple[bool, str]]:
 
 
 def get_backend(name: str = "auto") -> Backend:
-    if name != "auto":
-        if name not in BACKENDS:
-            raise GenerationError(f"unknown backend '{name}' (auto|{'|'.join(BACKENDS)})")
-        return BACKENDS[name]()
-    for n in AUTO_ORDER:
-        b = BACKENDS[n]()
-        if b.available()[0]:
-            return b
-    raise GenerationError("no music backend available")
+    """auto -> MUSIC_BACKEND (default local). hf_space / colab are only used when asked for."""
+    if name == "auto":
+        name = config.music_backend()
+        if name == "auto":
+            name = "local"
+    if name not in BACKENDS:
+        raise GenerationError(f"unknown backend '{name}' (auto|{'|'.join(BACKENDS)})")
+    b = BACKENDS[name]()
+    if name == "local":
+        ok, why = b.available()
+        if not ok:
+            raise GenerationError(f"local backend not ready: {why}\n"
+                                  "Optional alternatives: --backend hf_space  or  --backend colab")
+    return b
 
 
 def run_generation(run, job: dict, backend: Backend) -> list[Path]:

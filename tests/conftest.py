@@ -70,3 +70,16 @@ Priya un sirippe engal oli
 [outro]
 vaazhga nee pallaandu
 """
+
+
+FAKE_PROBE = {"python": "3.11.9", "torch": "2.7.1+cu128", "torch_cuda_build": "12.8", "cuda_ok": True,
+              "gpu": "NVIDIA GeForce GTX 1650", "vram_gb": 4.29, "vram_free_gb": 2.9,
+              "compute_capability": "7.5", "acestep_ok": True}
+
+
+@pytest.fixture(autouse=True)
+def _no_real_acestep_probe(monkeypatch):
+    """Tests never start the real ACE-Step venv / touch the GPU."""
+    from paattu import generate
+
+    monkeypatch.setattr(generate, "probe_local", lambda timeout=180: dict(FAKE_PROBE))

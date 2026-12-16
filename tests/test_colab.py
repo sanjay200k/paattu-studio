@@ -117,11 +117,14 @@ def test_is_oom():
 
 # ----------------------------------------------------------------------------- script: generation loop
 class FakeEngine:
-    def __init__(self, tmp, plan):
+    def __init__(self, tmp, plan, recover_ok=True):
         self.tmp, self.plan, self.model, self.recovered, self.calls = tmp, plan, "acestep-v15-xl-turbo", [], []
+        self.recover_ok = recover_ok
+        self.last_vram_peak_gb = 3.7
+        self.cleanups = 0
 
     def generate(self, params, save_dir):
-        self.calls.append((params["seed"], params["inference_steps"], self.model))
+        self.calls.append((params["seed"], params["inference_steps"], params["duration"], self.model))
         action = self.plan.pop(0)
         if action == "oom":
             raise RuntimeError("CUDA out of memory")
@@ -132,25 +135,41 @@ class FakeEngine:
         f.write_bytes(b"RIFF")
         return f
 
-    def recover(self, level):
-        self.recovered.append(level)
-        if level == 2:
+    def recover(self, kind):
+        self.recovered.append(kind)
+        if kind == "smaller_model" and self.recover_ok:
             self.model = "acestep-v15-turbo"
-        return True
+        return self.recover_ok
+
+    def cleanup(self):
+        self.cleanups += 1
 
 
-def test_run_job_oom_retry_then_skip(tmp_path, capsys):
+def test_run_job_ladder_order_and_skip(tmp_path, capsys):
     job = job_dict(n=3)
-    # take1 ok; take2 OOM -> retry (fewer steps) ok; take3 OOM, OOM, OOM -> skipped
-    eng = FakeEngine(tmp_path, ["ok", "oom", "ok", "oom", "oom", "oom"])
+    # take1 ok; take2 OOM -> fewer steps -> ok; take3 OOM x4 (shorter, offload, smaller model) then OOM -> skip
+    eng = FakeEngine(tmp_path, ["ok", "oom", "ok", "oom", "oom", "oom", "oom"])
     ticks = iter(range(0, 1000, 7))
     res = CG.run_job(job, tmp_path / "takes", eng, clock=lambda: next(ticks))
     assert [r["status"] for r in res] == ["ok", "ok", "failed"]
-    assert eng.calls[1][1] == 8 and eng.calls[2][1] == 4  # retry halves the steps
+    assert [c[1] for c in eng.calls] == [8, 8, 4, 4, 4, 4, 4]            # steps halved once, then kept
+    assert [c[2] for c in eng.calls] == [60, 60, 60, 60, 45, 45, 45]     # duration cut once
+    assert eng.recovered == ["more_offload", "smaller_model"]
+    assert res[1]["fallbacks"] == ["inference steps 8 -> 4"]
+    assert res[2]["fallbacks"][0].startswith("duration 60 s -> 45 s")
+    assert "offload more" in res[2]["fallbacks"][1] and "smaller model" in res[2]["fallbacks"][2]
     assert "out of memory" in res[2]["error"]
+    assert eng.cleanups == 3  # empty_cache between takes
     assert sorted(p.name for p in (tmp_path / "takes").glob("take_*.wav")) == ["take_01.wav", "take_02.wav"]
     out = capsys.readouterr().out
-    assert "take 1/3 done in 7s" in out and "take 3/3 FAILED" in out
+    assert "take 1/3 done in 7s, VRAM peak 3.7 GB" in out and "take 3/3 FAILED" in out
+
+
+def test_fallbacks_persist_for_next_takes(tmp_path):
+    eng = FakeEngine(tmp_path, ["oom", "ok", "ok"])
+    res = CG.run_job(job_dict(n=2), tmp_path / "takes", eng)
+    assert [c[1] for c in eng.calls] == [8, 4, 4] and res[1]["fallbacks"] == []
+    assert res[0]["steps"] == 4 and res[0]["vram_peak_gb"] == 3.7
 
 
 def test_run_job_non_oom_error_skips_without_retry(tmp_path):
@@ -163,6 +182,21 @@ def test_run_job_only(tmp_path):
     eng = FakeEngine(tmp_path, ["ok"])
     res = CG.run_job(job_dict(n=3), tmp_path / "takes", eng, only={2})
     assert [r["index"] for r in res] == [2]
+
+
+def test_low_vram_options_gtx1650():
+    opts = CG.init_options("acestep-v15-turbo", 4.0)
+    assert opts == {"offload_to_cpu": True, "offload_dit_to_cpu": True, "quantization": "int8_weight_only",
+                    "compile_model": False}
+    assert CG.model_plan("acestep-v15-turbo", 4.0) == ["acestep-v15-turbo"]
+    assert CG.model_plan("acestep-v15-xl-turbo", 4.0) == ["acestep-v15-turbo"]
+
+
+def test_parse_args_probe_and_no_zip():
+    a = CG.parse_args(["--probe"])
+    assert a.probe and a.job is None
+    a = CG.parse_args(["job.json", "--zip", ""])
+    assert a.zip_path is None
 
 
 def test_meta_and_zip(tmp_path):
@@ -353,3 +387,32 @@ def test_embedded_script_equals_file():
 def test_notebook_has_no_secrets():
     text = NOTEBOOK.read_text(encoding="utf-8")
     assert "hf_" not in text.replace("hf_cache", "").replace("HF_TOKEN", "")
+
+
+# ----------------------------------------------------------------------------- fp16 NaN on pre-Ampere
+def test_choose_dtype():
+    assert CG.choose_dtype("auto", 7) == "bfloat16"  # GTX 1650 / T4: fp16 overflows to NaN
+    assert CG.choose_dtype("auto", 8) == ""          # Ampere+: ACE-Step default (bf16)
+    assert CG.choose_dtype("float16", 7) == "float16"
+    assert CG.parse_args(["j.json", "--dtype", "bfloat16"]).dtype == "bfloat16"
+
+
+def test_is_nan_error():
+    msg = "Generation produced NaN or Inf latents (shape=[1, 750, 64], dtype=torch.float16, nan=48000, inf=0)."
+    assert CG.is_nan_error(RuntimeError(msg)) and not CG.is_oom(RuntimeError(msg))
+    assert not CG.is_nan_error(RuntimeError("CUDA out of memory"))
+
+
+def test_nan_output_reloads_in_float32_once(tmp_path):
+    class NanEngine(FakeEngine):
+        def generate(self, params, save_dir):
+            if self.plan and self.plan[0] == "nan":
+                self.plan.pop(0)
+                raise RuntimeError("Generation produced NaN or Inf latents (nan=48000)")
+            return super().generate(params, save_dir)
+
+    eng = NanEngine(tmp_path, ["nan", "ok", "nan"])
+    res = CG.run_job(job_dict(n=2), tmp_path / "takes", eng)
+    assert res[0]["status"] == "ok" and res[0]["fallbacks"] == ["NaN output -> reload in float32"]
+    assert res[1]["status"] == "failed" and "NaN" in res[1]["error"]  # float32 rung used once only
+    assert eng.recovered == ["float32"]

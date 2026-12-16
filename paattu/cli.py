@@ -26,8 +26,9 @@ def _fail(msg: str, code: int = 1) -> None:
 
 # --------------------------------------------------------------------------- doctor
 @app.command()
-def doctor() -> None:
-    """Check python, ffmpeg, GPU, API keys and available backends."""
+def doctor(probe: bool = typer.Option(True, "--probe/--no-probe",
+                                      help="Start the ACE-Step venv to check torch CUDA + ACE-Step (takes ~20 s)")) -> None:
+    """Check python, ffmpeg, GPU, API keys, the local ACE-Step install and available backends."""
     t = Table(title="paattu doctor", show_lines=False)
     t.add_column("check")
     t.add_column("status")
@@ -43,8 +44,10 @@ def doctor() -> None:
 
     gpu = config.detect_gpu()
     row("gpu", gpu.has_gpu or None, f"{gpu.name} {gpu.vram_mb} MB" if gpu.has_gpu else "no NVIDIA GPU detected")
-    row("torch", (gpu.torch_cuda or None) if gpu.torch_version else None,
-        f"{gpu.torch_version} cuda={gpu.torch_cuda}" if gpu.torch_version else "not installed (only needed for local backend / demucs)")
+    row("torch in .venv", (gpu.torch_cuda or None) if gpu.torch_version else None,
+        f"{gpu.torch_version} cuda={gpu.torch_cuda}" if gpu.torch_version
+        else "not installed (fine: generation uses the separate ACE-Step venv)")
+    _local_rows(row, probe)
     ws = config.whisper_settings()
     row("whisper", _has("faster_whisper"), f"model={ws[0]} device={ws[1]} compute={ws[2]}")
 
@@ -67,6 +70,34 @@ def doctor() -> None:
         "font with Tamil glyphs (e.g. [bold]Nirmala UI[/]) in the terminal settings. "
         "Use [bold]--no-preview-text[/] to print only file paths instead of lyrics."
     )
+
+
+def _local_rows(row, probe: bool) -> None:
+    from .generate import model_cached, probe_local  # noqa: PLC0415
+
+    py, root, cache = config.acestep_python(), config.acestep_root(), config.model_cache()
+    row("MUSIC_BACKEND", True, config.music_backend())
+    row("ACE-Step venv", py.exists(), str(py) if py.exists() else f"missing: {py} (README: Local GPU setup)")
+    row("ACE-Step checkout", (root / "acestep").is_dir(), str(root))
+    if py.exists() and probe:
+        info = probe_local()
+        if info.get("error"):
+            row("ACE-Step probe", False, info["error"])
+        else:
+            row("torch CUDA (ACE-Step venv)", bool(info.get("cuda_ok")),
+                f"torch {info.get('torch')} (CUDA {info.get('torch_cuda_build')}), python {info.get('python')}"
+                + ("" if info.get("cuda_ok") else f" {info.get('torch_error', 'CUDA not available')}"))
+            if info.get("gpu"):
+                row("GPU (torch)", True, f"{info['gpu']}, compute {info.get('compute_capability')}")
+                row("VRAM", True, f"{info.get('vram_gb')} GB total, {info.get('vram_free_gb')} GB free now"
+                    + (" (close browsers/Discord to free more)" if (info.get('vram_free_gb') or 9) < 3 else ""))
+            row("ACE-Step import", bool(info.get("acestep_ok")),
+                "OK" if info.get("acestep_ok") else info.get("acestep_error", "failed"))
+    elif py.exists():
+        row("ACE-Step probe", None, "skipped (--no-probe)")
+    cached = model_cached()
+    row("model cached (2B turbo)", cached or None, "yes" if cached else "no: downloads ~10 GB on first generate")
+    row("model cache path", cache.exists() or None, str(cache))
 
 
 def _has(mod: str) -> bool:

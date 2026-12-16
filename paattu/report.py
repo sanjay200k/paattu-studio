@@ -43,6 +43,35 @@ def verdict(checks) -> bool:
     return all(ok is not False for _, _, ok in checks) and any(ok for _, _, ok in checks)
 
 
+def generation_section(run) -> list[str]:
+    """Per-take generation details from takes/meta.json (local or Colab): time, VRAM, OOM fallbacks."""
+    meta = run.read_json(run.takes_dir / "meta.json")
+    if not meta:
+        return []
+    out = ["", "## Generation", ""]
+    head = f"- GPU: {meta.get('gpu') or '-'}"
+    if meta.get("vram_gb"):
+        head += f" ({meta['vram_gb']} GB)"
+    if meta.get("vram_peak_gb"):
+        head += f" | VRAM peak {meta['vram_peak_gb']:.1f} GB"
+    if meta.get("total_seconds"):
+        head += f" | total {meta['total_seconds'] / 60:.1f} min"
+    out.append(head)
+    for t in sorted(meta.get("takes", []) + meta.get("failed", []), key=lambda t: t["index"]):
+        name = f"take_{int(t['index']):02d}"
+        if t.get("status", "ok") == "ok":
+            bits = [t.get("model", ""), f"{t['steps']} steps" if t.get("steps") else "",
+                    f"{t['duration']:.0f} s" if t.get("duration") else "",
+                    f"{t['seconds']:.0f} s to generate" if t.get("seconds") else "",
+                    f"VRAM peak {t['vram_peak_gb']:.1f} GB" if t.get("vram_peak_gb") else ""]
+            out.append(f"- {name}: " + ", ".join(b for b in bits if b))
+        else:
+            out.append(f"- {name}: **FAILED** ({t.get('error', '?')})")
+        for f in t.get("fallbacks", []):
+            out.append(f"  - OOM fallback: {f}")
+    return out
+
+
 def write_report(run, scores: list[dict], final: dict | None = None, picked: str | None = None) -> str:
     """scores: rows from score.TakeScore.row(); final: metrics row of the mastered file."""
     brief = run.brief()
@@ -57,6 +86,7 @@ def write_report(run, scores: list[dict], final: dict | None = None, picked: str
     job = run.read_json(run.job_file)
     if job:
         lines.append(f"- Backend: {job.get('backend')} | model: {job.get('model')} | base seed: {job.get('base_seed')}")
+    lines += generation_section(run)
     lines += ["", "## Takes (ranked)", ""]
     if scores:
         hdr = ["take", "total", "seed", "script", "recall", "name", "LUFS", "TP dBTP", "max silence s", "dur s", "bar (pre-master)"]
