@@ -212,10 +212,103 @@ def score(run: str = typer.Argument(..., help="Run folder (path, name, or unique
         console.print(f"\nNext: [bold]python -m paattu pick {r.name} {int(rows[0]['take'].split('_')[-1])}[/]")
 
 
+def _tags_for(run: Run, take_n: int):
+    from . import config  # noqa: PLC0415
+    from .post import Tags  # noqa: PLC0415
+
+    brief = run.brief()
+    meta = run.read_json(run.lyrics_meta)
+    job = run.read_json(run.job_file)
+    seed = next((t["seed"] for t in job.get("takes", []) if t["index"] == take_n), None)
+    title = meta.get("title") or brief.title or (f"{brief.recipient_name} - {brief.occasion}".strip(" -") or brief.preset)
+    return Tags(
+        title=title,
+        artist=config.env("ARTIST_NAME", "paattu-studio"),
+        album=brief.occasion or brief.preset,
+        comment=" | ".join(x for x in ("ACE-Step 1.5 (MIT)", job.get("model", ""), f"seed {seed}" if seed is not None else "", f"run {run.name}") if x),
+        year=str(__import__("datetime").date.today().year),
+    )
+
+
+def do_pick(run_ref, take_n: int, video: bool = True, stems: bool = False, vocal_gain_db: float = 0.0,
+            background: Path | None = None) -> Run:
+    import shutil  # noqa: PLC0415
+
+    from . import post  # noqa: PLC0415
+    from .audio import analyze  # noqa: PLC0415
+    from .preview import make_preview  # noqa: PLC0415
+    from .report import write_report  # noqa: PLC0415
+
+    try:
+        run = open_run(run_ref)
+        src = run.take(take_n)
+    except FileNotFoundError as e:
+        _fail(str(e))
+    brief = run.brief()
+    tags = _tags_for(run, take_n)
+    fd = run.final_dir
+    fd.mkdir(exist_ok=True)
+
+    with console.status(f"Mastering {src.name}..."):
+        if stems and not brief.instrumental:
+            if not post.demucs_available():
+                console.print("[yellow]demucs not installed - skipping stems (see requirements-gpu.txt)[/]")
+            else:
+                st = post.split_stems(src, fd)
+                post.master(st["no_vocals"], fd, tags, name="instrumental")
+                if vocal_gain_db:
+                    src = post.rebalance(st["vocals"], st["no_vocals"], fd / "_rebalanced.wav", vocal_gain_db)
+        out = post.master(src, fd, tags, name="final")
+        (fd / "_rebalanced.wav").unlink(missing_ok=True)
+    console.print(f"  [green]+[/] {out['wav'].name}, {out['mp3'].name}")
+
+    with console.status("Making watermarked preview..."):
+        prev = make_preview(out["wav"], fd / "preview.mp3")
+    console.print(f"  [green]+[/] {prev.name}")
+
+    if not brief.instrumental:
+        for f in (run.lyrics_ta, run.lyrics_tanglish):
+            if f.exists():
+                shutil.copy2(f, fd / f.name)
+
+    if video:
+        try:
+            from .video import render_videos  # noqa: PLC0415
+
+            with console.status("Rendering lyric videos..."):
+                vids = render_videos(run, take_n, out["wav"], background=background)
+            for v in vids:
+                console.print(f"  [green]+[/] {v.name}")
+        except ImportError:
+            console.print("[yellow]video module not available yet[/]")
+        except Exception as e:
+            console.print(f"[yellow]video skipped: {e}[/]")
+
+    final_metrics = analyze(out["wav"]).to_dict()
+    scores = run.read_json(run.scores_json) if run.scores_json.exists() else []
+    if not scores:
+        scores = [{"take": src.stem, "total": 0.0}]
+    picked = f"take_{take_n:02d}"
+    write_report(run, scores, final=final_metrics, picked=picked)
+    rep = run.report_file.read_text(encoding="utf-8")
+    passed = "Overall: **PASS**" in rep
+    console.print(f"\nFinal: {final_metrics['lufs']:.1f} LUFS, {final_metrics['true_peak']:.1f} dBTP, "
+                  f"{final_metrics['duration']:.1f} s -> [bold]{'[green]PASS' if passed else '[red]FAIL'}[/]")
+    console.print(f"Report: [cyan]{run.report_file}[/]")
+    return run
+
+
 @app.command()
-def pick(run: Path, take: int) -> None:
-    """Pick TAKE and produce final files."""
-    _todo("pick")
+def pick(
+    run: str = typer.Argument(..., help="Run folder (path, name, or unique part)"),
+    take: int = typer.Argument(..., help="Take number, e.g. 2 for take_02.wav"),
+    video: bool = typer.Option(True, "--video/--no-video", help="Render lyric videos"),
+    stems: bool = typer.Option(False, help="demucs split: instrumental.wav (+ vocal rebalance)"),
+    vocal_gain: float = typer.Option(0.0, help="Vocal level change in dB when --stems is used"),
+    background: Path = typer.Option(None, help="Background image for the video"),
+) -> None:
+    """Pick TAKE, then master + preview (+ video) into RUN/final/."""
+    do_pick(run, take, video, stems, vocal_gain, background)
 
 
 @app.command()
