@@ -1,82 +1,198 @@
-# Tamil Song Studio - Base Toolkit v0.1
+# paattu-studio
 
-Free-tools base for the personalized Tamil song business.
-Tracks orders and outreach, writes lyric drafts and AI prompts, makes watermarked previews and final files, prints WhatsApp messages.
-
-## Setup (one time)
-
-1. Install Python 3.10+.
-2. Install ffmpeg:
-   - Windows: `winget install ffmpeg`
-   - Mac: `brew install ffmpeg`
-   - Linux: `sudo apt install ffmpeg`
-3. Optional (only for auto-generation mode): `pip install -r requirements.txt`
-4. Open `studio/config.py` and check prices, target and dates.
-
-Run everything from this folder:
+A Python pipeline that turns a short **brief** into a finished, sellable **Tamil song or instrumental**, using only free tools whose licences allow commercial use.
 
 ```
-python -m studio help
+brief.yaml ─► lyrics (LLM) ─► lyrics QA ─► ACE-Step 1.5 (N takes) ─► whisper + loudness scoring
+          ─► pick best ─► master (-14 LUFS) ─► final.wav / final.mp3 ─► watermarked preview ─► lyric videos
 ```
 
-## Daily flow for one order
+Order management is out of scope.
+
+---
+
+## Licensing rules (read first)
+
+- **Only use generators whose licence allows selling the outputs.**
+  - ACE-Step 1.5: **MIT** (code and weights). Outputs can be used commercially. This is the only music model used here.
+  - **Do NOT** use Suno free-tier outputs (non-commercial) or Meta MusicGen weights (CC-BY-NC).
+- **No film tunes. No imitation of real singers' voices.** Don't name real singers, composers or films in briefs or style tags. Add known film hooks to `data/banned_phrases.txt` so lyrics QA rejects them.
+- Lyrics LLMs (Gemini, Groq, Ollama models) are only used for text you then edit. Check each provider's terms for your use.
+- Noto Sans Tamil (used in videos) is licensed under the SIL Open Font License.
+- Whisper (faster-whisper) and demucs are MIT. They're used for analysis and stems only.
+
+---
+
+## Setup (Windows 11, PowerShell)
+
+Requires **Python 3.11** (3.12 also works; 3.13/3.14 lack some ML wheels) and **ffmpeg** on PATH.
+
+```powershell
+# ffmpeg (if missing):  winget install Gyan.FFmpeg   (then open a new terminal)
+ffmpeg -version
+
+cd paattu-studio
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt          # CPU-only, about 300 MB
+copy .env.example .env                   # then fill in any keys you have
+python -m paattu doctor
+```
+
+In PyCharm, set the interpreter to `.venv\Scripts\python.exe`, then run `python -m paattu ...` in the terminal.
+
+### API keys (`.env`, all optional and all free)
+
+| key | used for | get it |
+|---|---|---|
+| `GEMINI_API_KEY` | lyrics (Gemini free tier) | https://aistudio.google.com/apikey |
+| `GROQ_API_KEY` | lyrics (Groq free tier) | https://console.groq.com/keys |
+| `OLLAMA_HOST` / `OLLAMA_MODEL` | lyrics with a local LLM | https://ollama.com |
+| `HF_TOKEN` | **strongly recommended**: more ZeroGPU quota on the ACE-Step Space | https://huggingface.co/settings/tokens (read token) |
+
+With no lyrics key, `lyrics` falls back to **manual mode**. It writes `prompt.txt`; you paste it into any free chatbot and save the reply to `response.txt`.
+
+### Optional: local GPU (CUDA torch, ACE-Step, demucs). Large download, over 2 GB
+
+```powershell
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
+git clone https://github.com/ACE-Step/ACE-Step-1.5.git ..\ACE-Step-1.5
+pip install -e ..\ACE-Step-1.5           # models (about 10 GB) download on first use
+pip install -r requirements-gpu.txt      # demucs for stems
+```
+
+---
+
+## Commands
+
+All commands are `python -m paattu <command>`. A `RUN` argument can be the full path, the folder name, or any unique part of it (for example `priya`).
+
+| command | what it does |
+|---|---|
+| `doctor` | checks Python, ffmpeg, GPU/VRAM, torch, whisper settings, keys and which backends are available |
+| `presets` | lists the presets (style tags, bpm, structure, default length) |
+| `new-brief` | asks questions and writes `briefs/<slug>.yaml` |
+| `lyrics BRIEF` | makes a run folder, generates Tamil + Tanglish lyrics, runs QA and opens them for editing |
+| `generate RUN [--takes 4] [--backend auto\|hf_space\|local\|colab] [--seed N]` | generates N takes with seeds N..N+3 into `takes/take_XX.wav` and writes `job.json` |
+| `score RUN` | whisper + loudness scoring; writes `scores.csv` and `report.md` and prints a ranked table |
+| `pick RUN TAKE [--no-video] [--stems] [--vocal-gain -2] [--background img.jpg]` | masters the take, then makes the preview and videos in `final/` and marks the report PASS/FAIL |
+| `make BRIEF [--yes]` | everything: lyrics → **pause for your approval** → generate → score → top 3 → pick → outputs |
+| `space-info [--space ID]` | prints the Hugging Face Space API so you can update `data/acestep_space_map.yaml` |
+
+### Examples
+
+```powershell
+python -m paattu presets
+python -m paattu new-brief
+
+# step by step
+python -m paattu lyrics briefs\example_birthday.yaml
+#   ...edit runs\<run>\lyrics.ta.txt / lyrics.tanglish.txt if needed...
+python -m paattu generate priya --takes 4
+python -m paattu score priya
+python -m paattu pick priya 3 --background assets\backgrounds\cake.jpg
+
+# one shot
+python -m paattu make briefs\example_love.yaml
+
+# instrumental (no lyrics, no whisper)
+python -m paattu make briefs\example_instrumental.yaml --no-video
+
+# no GPU and Space quota used up: Colab route
+python -m paattu generate priya --backend colab        # writes job.json
+#   open notebooks\acestep_colab.ipynb in Colab (T4), upload job.json, run all, download takes.zip
+python -m paattu generate priya --backend colab --import takes.zip
+python -m paattu score priya
+```
+
+### Brief format
+
+```yaml
+recipient_name: Priya
+pronunciation: "PREE-yaa"
+occasion: 25th birthday
+relationship: best friend
+memories: ["college canteen chai", "Kodaikanal rain trip", "exam notes for everyone"]  # exactly 3
+mood: happy
+preset: birthday          # see `presets`
+language: both            # tamil | tanglish | both
+length: short             # intro (15 s) | short (60 s) | full (about 3 min); default from preset
+vocal: female             # male | female | none (forced to none for instrumental presets)
+bpm: 104                  # optional override
+```
+
+`language` decides what the music model sings. `tamil` sends Tamil script and `tanglish` sends romanised lyrics. `both` alternates scripts between takes, so the scorer can pick whichever ACE-Step pronounces better. You always get both scripts as files.
+
+### Run folder
 
 ```
-python -m studio new-order            # asks questions, creates order + folder, prints advance message
-python -m studio pay 20261216-01 400  # record advance
-python -m studio lyrics 20261216-01   # lyrics_draft.txt + ai_prompt.txt
-#   paste ai_prompt.txt into a free chatbot, fix the Tamil, save as lyrics.txt in the order folder
-python -m studio generate 20261216-01 # saves music_prompt.txt, tells you where to generate
-#   generate 4-6 versions in ACE-Step web demo, save best as raw.mp3 in the order folder
-python -m studio preview 20261216-01  # 20-sec watermarked preview.mp3 + message
-python -m studio pay 20261216-01 399  # record balance
-python -m studio final 20261216-01    # final.mp3 (blocked until fully paid) + delivery message
-#   make lyric video in CapCut/Canva from final.mp3, upload to Drive, send link
+runs/20261216-114311_birthday-priya/
+  brief.yaml  prompt.txt  response.txt  lyrics.ta.txt  lyrics.tanglish.txt  lyrics.json  qa.json
+  job.json              # every generation parameter + seed per take: reproducible
+  takes/take_01.wav ... transcripts/take_01.json
+  scores.csv  scores.json  lyric_timing.json  report.md
+  final/final.wav (48 kHz/24-bit)  final.mp3 (320k)  preview.mp3 (20 s, 96k, watermarked)
+        video_9x16.mp4  video_16x9.mp4  [instrumental.wav with --stems]  lyrics.*.txt
 ```
 
-## Outreach + numbers
+---
 
+## Backend choice guide
+
+| your situation | use |
+|---|---|
+| No GPU, or under 4 GB (**this machine: GTX 1650, 4 GB**) | `hf_space` with `HF_TOKEN` set; `colab` when the quota runs out |
+| 6–8 GB NVIDIA | `local` works: DiT-only, CPU offload, int8, batch 1. Expect a few minutes per take |
+| 12 GB+ NVIDIA | `local`, fastest and unlimited |
+| Want the best quality | `hf_space` (it serves `acestep-v15-xl-turbo`), or `--model acestep-v15-xl-turbo` locally on 16 GB+ |
+
+- `auto` tries **hf_space → local → colab**.
+- **hf_space**: the official Space `ACE-Step/Ace-Step-v1.5` runs on ZeroGPU. Each call reserves about 180 s of GPU time. **Anonymous users run out after about one call per day.** A free HF account token gives much more quota, and HF PRO more again. Argument names are mapped in `data/acestep_space_map.yaml`, last verified 2026-12-16. If the Space changes, run `space-info` and update the map.
+- **local**: needs CUDA torch and the `acestep` package (see the optional install). Under 8 GB VRAM it uses ACE-Step's low-VRAM settings automatically: DiT-only (no LM), `offload_to_cpu`, int8. It does install on a 4 GB card, but generation is slow.
+- **colab**: free T4 (16 GB). `notebooks/acestep_colab.ipynb` reads your `job.json`, so the seeds, lyrics and caption are identical to what a local run would use. Regenerate it with `python scripts/build_colab_notebook.py`.
+
+Whisper runs on the CPU with the `small` model (int8), taking about 1–2 minutes per minute of audio. It switches to `medium` on CUDA with at least 6 GB of VRAM. You can override this with `WHISPER_MODEL` and `WHISPER_DEVICE`.
+
+---
+
+## Quality bar
+
+These rules are enforced in `score` and `pick`, and recorded in `report.md` as **PASS/FAIL**:
+
+| check | rule |
+|---|---|
+| intelligibility | **≥ 70 %** of lyric words recognised by whisper (fuzzy match on normalised Tamil) |
+| name | recipient name heard (Latin or Tamil spelling) |
+| clipping | no clipped samples, true peak **≤ -1.0 dBTP** |
+| gaps | **no silence > 2 s** inside the song (leading and trailing silence is trimmed) |
+| loudness | **-14 LUFS ± 1** (final master; post targets -14 LUFS / -1.5 dBTP) |
+
+Instrumentals skip the speech checks. Raw takes are judged without the loudness and peak checks ("pre-master"), because mastering fixes those.
+
+**Take ranking** (0–100): recall 35 %, name 15 %, inner silence 20 %, clipping 15 %, duration vs target 10 %, raw loudness 5 %. Speech terms are dropped and the rest renormalised for instrumentals.
+
+**Lyrics QA** blocks generation on these hard errors: an invalid or missing section tag, fewer than 2 name mentions in any `[chorus]`, a banned phrase, or more than 15 % English words in the Tamil-script lyrics. Uneven syllable counts per section and Tamil/Tanglish mismatches show up as warnings.
+
+---
+
+## Tests
+
+```powershell
+python -m pytest
 ```
-python -m studio outreach   # log each touch: channel, segment, stage (sent/replied/interest/sample/paid)
-python -m studio today      # night checklist numbers, ₹ collected vs ₹5,000
-python -m studio week       # Sunday review: stages by channel, avg minutes per order
-python -m studio prices     # price list message (auto launch price for first 5 paid)
-python -m studio list       # all orders
-```
 
-## Files
+The suite covers brief validation, presets, lyrics prompt/parsing (with mocked backends), lyrics QA, scoring maths, ffmpeg post-processing and preview on generated sine-wave audio, Space argument mapping, takes import, subtitle timing and ASS output, the quality bar, and the CLI. It needs no GPU and no network.
 
-| Path | What |
-| --- | --- |
-| `data/orders.csv` | order tracker (open in Google Sheets / Excel) |
-| `data/outreach.csv` | every outreach touch with its stage |
-| `orders/<id>_<name>_<occasion>/` | lyrics, prompts, raw.mp3, preview.mp3, final.mp3 |
-| `templates/lyrics/` | Tanglish lyric templates per occasion (edit freely) |
-| `templates/voice_tag.mp3` | optional: record yourself saying "Tamil Song Studio preview"; used as watermark instead of beep |
-| `studio/config.py` | all settings |
+## Troubleshooting
 
-## Rules built in
+- `You have exceeded your ZeroGPU quota`: set `HF_TOKEN` in `.env`, wait for the reset, or use `--backend colab`.
+- `Model not fully initialized`: the Space only loads `acestep-v15-xl-turbo`, so keep that as the hf_space model (the default).
+- Whisper recall is low even though the vocals sound clear: install demucs (`requirements-gpu.txt`) and listen to `--stems` output. Dense mixes hurt recognition, and the Tamil vs Tanglish script choice matters too, so compare the two takes in a `both` run.
+- Video text shows boxes: delete `assets/fonts/*.ttf` so the font downloads again.
 
-- Launch price ₹799 for Standard only until 5 orders are fully paid, then ₹999.
-- `final` refuses to run until the full price is recorded.
-- Friends/family revenue shown separately from the ₹5,000 target.
-- `today` warns when fewer than 25 messages were sent.
+## Roadmap
 
-## Music generator modes (`config.GENERATOR`)
-
-- `manual` (default): you generate in the ACE-Step web demo. Safe, always works.
-- `ace_space`: calls the Hugging Face Space through `gradio_client`. Run `python -m studio space-info`,
-  copy the right `api_name` into `config.ACE_API_NAME`, and adjust the arguments in `generator.py`.
-  Free Spaces queue and change their API, so keep manual as fallback.
-- Check `ACE_SPACE_ID` matches the real Space on Hugging Face before using either mode.
-
-Never sell songs from a plan that forbids commercial use (e.g. Suno free).
-
-## Upgrade ideas (later)
-
-- Google Sheets sync instead of CSV
-- Auto lyrics via free LLM API
-- Lyric video auto-render with ffmpeg subtitles
-- WhatsApp Business API messages
-- Razorpay payment links
-- Fine-tuned Tamil model
+- **v0.2**: Gradio UI: brief form, lyrics editor with live QA, take player with scores, one-click pick and download.
+- **v0.3**: LoRA fine-tune of ACE-Step 1.5 on licensed or self-recorded Tamil styles (kuthu, gaana, folk, devotional) for better Tamil pronunciation, plus a Tamil G2P pass for lyrics.
+- Later: chorus detection for previews, multi-voice duets, batch briefs from CSV.
