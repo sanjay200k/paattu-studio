@@ -9,3 +9,4 @@ runs/*
 assets/fonts/*.ttf
 templates/voice_tag.wav
 templates/voice_tag.mp3
+.mcp.json

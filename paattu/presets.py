@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import config
 
-SECTION_TAGS = {"intro", "verse", "pre-chorus", "chorus", "bridge", "outro", "inst", "hook"}
+SECTION_TAGS = {"intro", "verse", "pre-chorus", "chorus", "bridge", "outro", "inst"}
 Length = Literal["intro", "short", "full"]
 
 
