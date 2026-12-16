@@ -21,6 +21,7 @@ NOTEBOOKS_DIR = ROOT / "notebooks"
 RUNS_DIR = ROOT / "runs"
 
 load_dotenv(ROOT / ".env")
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")  # Windows without Developer Mode
 
 LENGTH_SECONDS = {"intro": 15, "short": 60, "full": 180}
 

@@ -160,10 +160,56 @@ def generate(
     console.print(f"\nNext: [bold]python -m paattu score {r.path}[/]")
 
 
+def print_scores(rows: list[dict], instrumental: bool, top: int | None = None) -> None:
+    from rich.table import Table  # noqa: PLC0415
+
+    from .report import quality_bar, verdict  # noqa: PLC0415
+
+    t = Table(title="ranked takes")
+    cols = ["#", "take", "score", "seed", "script"] + ([] if instrumental else ["recall", "name"]) + \
+           ["LUFS", "TP", "silence", "dur", "bar"]
+    for c in cols:
+        t.add_column(c)
+    for i, r in enumerate(rows[:top] if top else rows, 1):
+        ok = verdict(quality_bar(r, instrumental, mastered=False))
+        cells = [str(i), r["take"], f"{r['total']:.1f}", str(r.get("seed") or "-"), r.get("script") or "-"]
+        if not instrumental:
+            cells += [f"{r['recall']:.0%}" if r.get("recall") is not None else "-", "yes" if r.get("name_heard") else "no"]
+        cells += [f"{r['lufs']:.1f}" if isinstance(r.get("lufs"), float) else str(r.get("lufs")),
+                  f"{r['true_peak']:.1f}" if isinstance(r.get("true_peak"), float) else str(r.get("true_peak")),
+                  f"{r['max_inner_silence']:.1f}s", f"{r['duration']:.0f}s",
+                  "[green]PASS[/]" if ok else "[red]FAIL[/]"]
+        t.add_row(*cells)
+    console.print(t)
+
+
+def do_score(run_ref) -> tuple[Run, list[dict]]:
+    from .report import write_report  # noqa: PLC0415
+    from .score import score_run  # noqa: PLC0415
+
+    try:
+        run = open_run(run_ref)
+    except FileNotFoundError as e:
+        _fail(str(e))
+    brief = run.brief()
+    try:
+        with console.status("Scoring takes (whisper transcription on first run can take a while)...") as st:
+            results = score_run(run, progress=lambda p: st.update(f"Scoring {p.name}..."))
+    except FileNotFoundError as e:
+        _fail(str(e))
+    rows = [r.row() for r in results]
+    write_report(run, rows)
+    print_scores(rows, brief.instrumental)
+    console.print(f"Wrote {run.scores_csv.name}, {run.report_file.name}")
+    return run, rows
+
+
 @app.command()
-def score(run: Path) -> None:
-    """Score and rank the takes of RUN."""
-    _todo("score")
+def score(run: str = typer.Argument(..., help="Run folder (path, name, or unique part)")) -> None:
+    """Score and rank the takes of RUN (writes scores.csv and report.md)."""
+    r, rows = do_score(run)
+    if rows:
+        console.print(f"\nNext: [bold]python -m paattu pick {r.name} {int(rows[0]['take'].split('_')[-1])}[/]")
 
 
 @app.command()

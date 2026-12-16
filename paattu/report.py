@@ -1,0 +1,91 @@
+"""Quality bar evaluation and report.md (PASS/FAIL) for a run."""
+from __future__ import annotations
+
+import math
+from datetime import datetime
+
+from . import config
+
+
+def _fmt(v, nd=2) -> str:
+    if v is None:
+        return "-"
+    if isinstance(v, bool):
+        return "yes" if v else "no"
+    if isinstance(v, float):
+        return "-inf" if not math.isfinite(v) else f"{v:.{nd}f}"
+    return str(v)
+
+
+def quality_bar(row: dict, instrumental: bool, mastered: bool) -> list[tuple[str, str, bool | None]]:
+    """[(check, value, ok)] ; ok None = not applicable. Loudness/peak only judged when mastered."""
+    checks: list[tuple[str, str, bool | None]] = []
+    if not instrumental:
+        rec = row.get("recall")
+        checks.append((f"lyric words recognised >= {config.QB_MIN_RECALL:.0%}",
+                       "-" if rec is None else f"{rec:.0%}", None if rec is None else rec >= config.QB_MIN_RECALL))
+        nh = row.get("name_heard")
+        checks.append(("recipient name heard", _fmt(nh), nh))
+    tp, cr = row.get("true_peak"), row.get("clip_ratio") or 0
+    lufs = row.get("lufs")
+    sil = row.get("max_inner_silence")
+    if mastered:
+        checks.append((f"no clipping (true peak <= {config.QB_MAX_TRUE_PEAK} dBTP)", f"{_fmt(tp)} dBTP",
+                       tp is not None and tp <= config.QB_MAX_TRUE_PEAK and cr < 1e-4))
+        checks.append((f"loudness {config.QB_TARGET_LUFS:.0f} +-{config.QB_LUFS_TOL:.0f} LUFS", f"{_fmt(lufs)} LUFS",
+                       lufs is not None and math.isfinite(lufs) and abs(lufs - config.QB_TARGET_LUFS) <= config.QB_LUFS_TOL))
+    checks.append((f"no silence > {config.QB_MAX_INNER_SILENCE:.0f} s inside", f"{_fmt(sil)} s",
+                   None if sil is None else sil <= config.QB_MAX_INNER_SILENCE))
+    return checks
+
+
+def verdict(checks) -> bool:
+    return all(ok is not False for _, _, ok in checks) and any(ok for _, _, ok in checks)
+
+
+def write_report(run, scores: list[dict], final: dict | None = None, picked: str | None = None) -> str:
+    """scores: rows from score.TakeScore.row(); final: metrics row of the mastered file."""
+    brief = run.brief()
+    lines = [f"# Run report: {run.name}", "",
+             f"- Generated: {datetime.now():%Y-%m-%d %H:%M}",
+             f"- Preset: **{brief.preset}** | length: {brief.length} ({brief.target_seconds} s) | vocal: {brief.vocal} | bpm: {brief.effective_bpm}"]
+    if not brief.instrumental:
+        lines.append(f"- For: **{brief.recipient_name}** ({brief.occasion}, {brief.relationship})")
+    job = run.read_json(run.job_file)
+    if job:
+        lines.append(f"- Backend: {job.get('backend')} | model: {job.get('model')} | base seed: {job.get('base_seed')}")
+    lines += ["", "## Takes (ranked)", ""]
+    if scores:
+        hdr = ["take", "total", "seed", "script", "recall", "name", "LUFS", "TP dBTP", "max silence s", "dur s", "bar (pre-master)"]
+        lines.append("| " + " | ".join(hdr) + " |")
+        lines.append("|" + "---|" * len(hdr))
+        for r in scores:
+            ok = verdict(quality_bar(r, brief.instrumental, mastered=False))
+            lines.append("| " + " | ".join([
+                r["take"], _fmt(r["total"], 1), _fmt(r.get("seed")), r.get("script") or "-",
+                "-" if r.get("recall") is None else f"{r['recall']:.0%}", _fmt(r.get("name_heard")),
+                _fmt(r.get("lufs"), 1), _fmt(r.get("true_peak"), 1), _fmt(r.get("max_inner_silence"), 1),
+                _fmt(r.get("duration"), 1), "PASS" if ok else "FAIL",
+            ]) + " |")
+        lines += ["", "_Pre-master bar ignores loudness/peak (fixed in post)._"]
+    overall = None
+    if final and picked:
+        take_row = next((r for r in scores if r["take"] == picked), {})
+        merged = {**final, "recall": take_row.get("recall"), "name_heard": take_row.get("name_heard")}
+        checks = quality_bar(merged, brief.instrumental, mastered=True)
+        overall = verdict(checks)
+        lines += ["", f"## Final master ({picked})", "", "| check | value | result |", "|---|---|---|"]
+        for name, val, ok in checks:
+            lines.append(f"| {name} | {val} | {'n/a' if ok is None else ('PASS' if ok else 'FAIL')} |")
+        lines += ["", f"## Overall: **{'PASS' if overall else 'FAIL'}**"]
+        files = sorted(p.name for p in run.final_dir.glob("*")) if run.final_dir.exists() else []
+        if files:
+            lines += ["", "Files in `final/`: " + ", ".join(files)]
+    elif scores:
+        best = scores[0]
+        ok = verdict(quality_bar(best, brief.instrumental, mastered=False))
+        lines += ["", f"## Status: best take {best['take']} is **{'PASS' if ok else 'FAIL'}** (pre-master). "
+                  f"Run `python -m paattu pick {run.name} <N>` to master."]
+    text = "\n".join(lines) + "\n"
+    run.report_file.write_text(text, encoding="utf-8")
+    return text
