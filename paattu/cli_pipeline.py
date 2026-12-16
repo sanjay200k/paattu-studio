@@ -220,8 +220,18 @@ def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed
     brief = run.brief()
 
     if import_zip:
-        files = gen.import_takes(import_zip, run.takes_dir)
-        console.print(f"[green]Imported {len(files)} takes[/] into {run.takes_dir}")
+        job = run.read_json(run.job_file)
+        if not job:
+            _fail(f"{run.job_file} not found: generate with --backend colab first so the zip can be checked")
+        try:
+            zp = gen.find_takes_zip(import_zip, run.name)
+            warnings = gen.validate_meta(gen.read_zip_meta(zp), job, zp.name)
+            files = gen.import_takes(zp, run.takes_dir, job)
+        except (gen.GenerationError, OSError, ValueError) as e:
+            _fail(str(e))
+        console.print(f"[green]Imported {len(files)} takes[/] from {zp} into {run.takes_dir}")
+        for w in warnings:
+            console.print(f"  [yellow]warn[/] {escape(w)}")
         run.unmark_stages_from("generate")
         run.mark_stage("generate")
         return run

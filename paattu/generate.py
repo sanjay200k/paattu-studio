@@ -26,7 +26,8 @@ from .lyrics import model_lyrics
 
 DEFAULT_SPACE = "ACE-Step/Ace-Step-v1.5"
 SPACE_MAP = config.DATA_DIR / "acestep_space_map.yaml"
-DEFAULT_MODEL = {"hf_space": "acestep-v15-xl-turbo", "local": "acestep-v15-turbo", "colab": "acestep-v15-turbo"}
+DEFAULT_MODEL = {"hf_space": "acestep-v15-xl-turbo", "local": "acestep-v15-turbo",
+                 "colab": "acestep-v15-xl-turbo"}  # colab_generate.py falls back to turbo on small GPUs / OOM
 MODEL_TAGS = {"inst": "[Instrumental]", "pre-chorus": "[Pre-Chorus]"}
 
 
@@ -254,15 +255,94 @@ class ColabBackend:
 
     def available(self) -> tuple[bool, str]:
         nb = config.NOTEBOOKS_DIR / "acestep_colab.ipynb"
-        return nb.exists(), f"export job -> {nb.name} on a free Colab T4, then --import takes.zip"
+        return nb.exists(), f"export job.json -> {nb.name} on a free Colab T4, then resume RUN --import takes.zip"
 
     def generate(self, job: dict, out_dir: Path) -> list[Path]:
         """Export only: nothing is generated locally. Returns []."""
         return []
 
 
-def import_takes(zip_path: Path, out_dir: Path) -> list[Path]:
-    """Unpack the zip produced by the Colab notebook into takes/take_XX.wav."""
+META_NAMES = ("meta.json", "colab_meta.json")  # colab_meta.json: notebooks before v2
+
+
+def read_zip_meta(zip_path: Path) -> dict | None:
+    """meta.json from a takes.zip (any folder depth), or None."""
+    with zipfile.ZipFile(zip_path) as z:
+        for name in z.namelist():
+            if Path(name).name in META_NAMES:
+                return json.loads(z.read(name).decode("utf-8"))
+    return None
+
+
+def downloads_dir() -> Path:
+    return Path(config.env("PAATTU_DOWNLOADS") or (Path.home() / "Downloads"))
+
+
+def find_takes_zip(arg: Path, run_name: str) -> Path:
+    """The zip given (if it exists), else from Downloads: the newest takes*.zip (or the given name)
+    whose meta.json is for this run (browsers rename repeats to 'takes (1).zip'). If none matches,
+    the given name in Downloads is returned so validation can explain the mismatch."""
+    arg = Path(arg)
+    if arg.is_file():
+        return arg
+    dl = downloads_dir()
+    named = dl / arg.name
+    cands = sorted(set(dl.glob("takes*.zip")) | ({named} if named.is_file() else set()),
+                   key=lambda p: p.stat().st_mtime, reverse=True) if dl.is_dir() else []
+    for c in cands:
+        try:
+            meta = read_zip_meta(c) or {}
+        except (zipfile.BadZipFile, ValueError, OSError):
+            continue
+        if meta.get("job_run") == run_name:
+            return c
+    if named.is_file():
+        return named
+    found = ", ".join(c.name for c in cands[:5]) or "none"
+    raise GenerationError(f"{arg} not found (also looked in {dl}; takes*.zip there: {found})")
+
+
+def validate_meta(meta: dict | None, job: dict, zip_name: str = "takes.zip") -> list[str]:
+    """Check a takes.zip meta.json against the run's job.json. Raises GenerationError on mismatch.
+    Returns warnings (e.g. takes that failed on Colab)."""
+    if not meta:
+        return [f"{zip_name} has no meta.json (old notebook?); could not check that it belongs to this run"]
+    run = job.get("run", "")
+    if meta.get("job_run") != run:
+        raise GenerationError(
+            f"{zip_name} belongs to run '{meta.get('job_run')}', not '{run}'.\n"
+            f"Import it into that run instead: python -m paattu resume {meta.get('job_run')} --import {zip_name}")
+    if meta.get("base_seed") is not None and job.get("base_seed") is not None and meta["base_seed"] != job["base_seed"]:
+        raise GenerationError(
+            f"{zip_name} was made from an older job.json of this run (base seed {meta['base_seed']}, "
+            f"the run's job.json has {job['base_seed']}). In Colab upload the current {run}\\job.json and generate again.")
+    seeds = {int(t["index"]): int(t["seed"]) for t in job.get("takes", [])}
+    for t in meta.get("takes", []):
+        i = int(t["index"])
+        if i not in seeds:
+            raise GenerationError(f"{zip_name}: take {i} is not in the run's job.json (takes {sorted(seeds)})")
+        if t.get("seed") is not None and int(t["seed"]) != seeds[i]:
+            raise GenerationError(f"{zip_name}: take {i} has seed {t['seed']} but job.json says {seeds[i]}")
+    warnings = [f"take_{int(t['index']):02d} failed on Colab: {t.get('error', '?')}" for t in meta.get("failed", [])]
+    if not meta.get("takes") and meta.get("failed") is not None:
+        raise GenerationError(f"{zip_name} contains no successful takes:\n  " + "\n  ".join(warnings or ["(none)"]))
+    return warnings
+
+
+def import_takes(zip_path: Path, out_dir: Path, job: dict | None = None) -> list[Path]:
+    """Unpack the zip produced by the Colab notebook into takes/take_XX.wav (48 kHz wav).
+
+    With `job` (the run's job.json) the zip's meta.json is validated first; nothing is changed in
+    out_dir when validation fails."""
+    import re  # noqa: PLC0415
+
+    zip_path = Path(zip_path)
+    try:
+        meta = read_zip_meta(zip_path)
+    except zipfile.BadZipFile:
+        raise GenerationError(f"{zip_path} is not a valid zip file") from None
+    if job is not None:
+        validate_meta(meta, job, zip_path.name)
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp = out_dir / "_import"
     shutil.rmtree(tmp, ignore_errors=True)
@@ -270,17 +350,18 @@ def import_takes(zip_path: Path, out_dir: Path) -> list[Path]:
         z.extractall(tmp)
     files = sorted(p for p in tmp.rglob("*") if p.suffix.lower() in {".wav", ".flac", ".mp3"})
     if not files:
+        shutil.rmtree(tmp, ignore_errors=True)
         raise GenerationError(f"no audio files in {zip_path}")
+    for old in out_dir.glob("take_*.wav"):  # don't mix with takes from an earlier attempt
+        old.unlink()
     out = []
     for i, f in enumerate(files, 1):
-        import re  # noqa: PLC0415
-
         m = re.search(r"(\d+)", f.stem)
         idx = int(m.group(1)) if m else i
         out.append(to_wav(f, take_path(out_dir, idx)))
-    meta = next(tmp.rglob("colab_meta.json"), None)
-    if meta:
-        shutil.copy2(meta, out_dir / "colab_meta.json")
+    meta_file = next((p for p in tmp.rglob("*") if p.name in META_NAMES), None)
+    if meta_file:
+        shutil.copy2(meta_file, out_dir / "meta.json")
     shutil.rmtree(tmp, ignore_errors=True)
     return out
 

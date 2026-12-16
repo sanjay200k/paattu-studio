@@ -107,11 +107,9 @@ python -m paattu runs
 # instrumental (no lyrics, no whisper)
 python -m paattu make briefs\example_instrumental.yaml --no-video
 
-# no GPU and Space quota used up: Colab route
-python -m paattu generate priya --backend colab        # writes job.json
-#   open notebooks\acestep_colab.ipynb in Colab (T4), upload job.json, run all, download takes.zip
-python -m paattu generate priya --backend colab --import takes.zip
-python -m paattu score priya
+# no GPU and Space quota used up: Colab route (see "Colab (free T4)" below)
+python -m paattu resume priya --backend colab          # writes runs\<run>\job.json
+python -m paattu resume priya --import takes.zip       # after Colab; finds it in Downloads too
 ```
 
 ### Brief format
@@ -187,7 +185,26 @@ runs/20261216-114311_birthday-priya/
 - `auto` tries **hf_space → local → colab**.
 - **hf_space**: the official Space `ACE-Step/Ace-Step-v1.5` runs on ZeroGPU. Each call reserves about 180 s of GPU time. **Anonymous users run out after about one call per day.** A free HF account token gives much more quota, and HF PRO more again. Argument names are mapped in `data/acestep_space_map.yaml`, last verified 2026-12-16. If the Space changes, run `space-info` and update the map.
 - **local**: needs CUDA torch and the `acestep` package (see the optional install). Under 8 GB VRAM it uses ACE-Step's low-VRAM settings automatically: DiT-only (no LM), `offload_to_cpu`, int8. It does install on a 4 GB card, but generation is slow.
-- **colab**: free T4 (16 GB). `notebooks/acestep_colab.ipynb` reads your `job.json`, so the seeds, lyrics and caption are identical to what a local run would use. Regenerate it with `python scripts/build_colab_notebook.py`.
+- **colab**: free T4 (16 GB). `notebooks/acestep_colab.ipynb` reads your `job.json`, so the seeds, lyrics and caption are identical to what a local run would use. See the next section.
+
+### Colab (free T4), step by step
+
+1. On your PC: `python -m paattu resume RUN --backend colab`. This writes `runs\RUN\job.json` (lyrics, caption, seeds, model).
+2. Open https://colab.research.google.com, choose **File → Upload notebook**, and pick `notebooks\acestep_colab.ipynb`.
+3. **Runtime → Change runtime type → T4 GPU → Save**.
+4. Optional: to keep the model weights between sessions, set `USE_DRIVE = True` in cell 2 (it asks for Drive access). The weights then go to `MyDrive/paattu_cache`.
+5. **Runtime → Run all**. The cells:
+   1. Check: prints the GPU, and stops if there is none.
+   2. Cache: `/content/hf_cache`, or Drive.
+   3. Setup: `uv` and a **Python 3.11 venv** in `/content/acevenv` (Colab's own Python 3.13 is too new for ACE-Step). It clones ACE-Step 1.5 and installs the torch build that matches the driver's CUDA version (cu128 from driver 12.8 up, otherwise cu126). It ends with `ACE-Step OK`. Re-running skips the steps that are already done. If uv fails, it falls back to `pip install -e . --ignore-requires-python` in the kernel.
+   4. Upload: a **Choose files** button appears. Pick `runs\RUN\job.json`.
+   5. Script: downloads `notebooks/colab_generate.py` from GitHub, or uses the copy embedded in the notebook.
+   6. Generate: prints the download sizes first (about 10 to 20 GB on the first run), then `take 1/4 done in 70s` style progress. The model is `acestep-v15-xl-turbo` with CPU offload and int8 on the T4. If it won't load or runs out of memory, the script falls back to the 2B `acestep-v15-turbo`. A take that still fails after a retry is skipped and logged in `meta.json`.
+   7. Download: saves `takes.zip` to your Downloads folder.
+   8. Optional: players for listening to the takes in Colab.
+6. On your PC: `python -m paattu resume RUN --import takes.zip`. This looks in the current folder, then in Downloads (including renamed copies like `takes (1).zip`). It checks that `meta.json` matches the run's `job.json` and refuses a zip made for another run or from an older job.json. Then it unpacks into `RUN\takes` and continues with score → pick → master → preview → video.
+
+Free Colab limits: about 12 h per session at most, a disconnect after about 90 min idle, and a daily GPU quota that varies ("cannot connect to GPU backend": try later or with another Google account). `/content` is wiped when the session ends, so download `takes.zip` straight away. Rebuild the notebook after editing the script with `python scripts/build_colab_notebook.py` (a test checks they match).
 
 Whisper runs on the CPU with the `small` model (int8), taking about 1–2 minutes per minute of audio. It switches to `medium` on CUDA with at least 6 GB of VRAM. You can override this with `WHISPER_MODEL` and `WHISPER_DEVICE`.
 
@@ -223,7 +240,8 @@ The suite covers brief validation, presets, lyrics prompt/parsing (with mocked b
 
 ## Troubleshooting
 
-- `You have exceeded your ZeroGPU quota`: set `HF_TOKEN` in `.env`, wait for the reset, or use `--backend colab`.
+- `You have exceeded your ZeroGPU quota`, or `Model not fully initialized` from the Space: set `HF_TOKEN` in `.env`, wait for the reset, or use `--backend colab`.
+- Colab `requires a different Python: 3.13`: you have an old notebook. Re-upload `notebooks\acestep_colab.ipynb` (the current one installs into a Python 3.11 venv).
 - `Model not fully initialized`: the Space only loads `acestep-v15-xl-turbo`, so keep that as the hf_space model (the default).
 - Whisper recall is low even though the vocals sound clear: install demucs (`requirements-gpu.txt`) and listen to `--stems` output. Dense mixes hurt recognition, and the Tamil vs Tanglish script choice matters too, so compare the two takes in a `both` run.
 - Tamil prints as boxes or `????` in PowerShell: run `chcp 65001` first and pick a terminal font with Tamil glyphs (for example **Nirmala UI**; Windows Terminal → Settings → Profile → Appearance). paattu already switches its own output to UTF-8. Add `--no-preview-text` to print only the lyric file paths.
