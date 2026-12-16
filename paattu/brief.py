@@ -19,6 +19,7 @@ Vocal = Literal["male", "female", "none"]
 
 class Brief(BaseModel):
     recipient_name: str = ""
+    tamil_name: str = ""  # recipient name in Tamil script, e.g. பிரியா (optional)
     pronunciation: str = ""
     occasion: str = ""
     relationship: str = ""
@@ -32,7 +33,7 @@ class Brief(BaseModel):
     title: str = ""
     notes: str = ""
 
-    @field_validator("recipient_name", "pronunciation", "occasion", "relationship", "mood", "title", "notes")
+    @field_validator("recipient_name", "tamil_name", "pronunciation", "occasion", "relationship", "mood", "title", "notes")
     @classmethod
     def _strip(cls, v: str) -> str:
         return (v or "").strip()

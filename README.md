@@ -74,10 +74,13 @@ All commands are `python -m paattu <command>`. A `RUN` argument can be the full 
 | `presets` | lists the presets (style tags, bpm, structure, default length) |
 | `new-brief` | asks questions and writes `briefs/<slug>.yaml` |
 | `lyrics BRIEF` | makes a run folder, generates Tamil + Tanglish lyrics, runs QA and opens them for editing |
-| `generate RUN [--takes 4] [--backend auto\|hf_space\|local\|colab] [--seed N]` | generates N takes with seeds N..N+3 into `takes/take_XX.wav` and writes `job.json` |
+| `generate RUN [--takes 4] [--backend auto\|hf_space\|local\|colab] [--seed N] [--override-qa]` | re-checks lyrics QA (on errors it asks yes-anyway / re-check / quit), then generates N takes with seeds N..N+3 into `takes/take_XX.wav` and writes `job.json` |
 | `score RUN` | whisper + loudness scoring; writes `scores.csv` and `report.md` and prints a ranked table |
 | `pick RUN TAKE [--no-video] [--stems] [--vocal-gain -2] [--background img.jpg]` | masters the take, then makes the preview and videos in `final/` and marks the report PASS/FAIL |
-| `make BRIEF [--yes]` | everything: lyrics → **pause for your approval** → generate → score → top 3 → pick → outputs |
+| `make BRIEF [--yes] [--override-qa] [--no-preview-text]` | everything: lyrics → **pause for your approval** → generate → score → top 3 → pick → outputs. If it stops, it prints the `resume` command |
+| `resume RUN [same options as make] [--import takes.zip]` | continues RUN from its last completed stage (lyrics → approve → generate → score → pick) using the files already in the folder |
+| `report [RUN]` | prints `report.md` of RUN, or of the latest run (shows QA status and the next stage if there is no report yet) |
+| `runs [--limit 15]` | lists recent runs with their last stage and PASS/FAIL |
 | `space-info [--space ID]` | prints the Hugging Face Space API so you can update `data/acestep_space_map.yaml` |
 
 ### Examples
@@ -96,6 +99,11 @@ python -m paattu pick priya 3 --background assets\backgrounds\cake.jpg
 # one shot
 python -m paattu make briefs\example_love.yaml
 
+# it stopped (quit, QA, Space quota, crash)? carry on where it left off
+python -m paattu resume priya
+python -m paattu report priya       # or just: python -m paattu report   (latest run)
+python -m paattu runs
+
 # instrumental (no lyrics, no whisper)
 python -m paattu make briefs\example_instrumental.yaml --no-video
 
@@ -110,6 +118,7 @@ python -m paattu score priya
 
 ```yaml
 recipient_name: Priya
+tamil_name: "பிரியா"      # optional: the name in Tamil script, checked in lyrics.ta.txt
 pronunciation: "PREE-yaa"
 occasion: 25th birthday
 relationship: best friend
@@ -122,12 +131,40 @@ vocal: female             # male | female | none (forced to none for instrumenta
 bpm: 104                  # optional override
 ```
 
+Lyrics QA looks for `tamil_name` in the Tamil chorus and `recipient_name` in the Tanglish chorus (punctuation such as `பிரியா...` is ignored). Without `tamil_name` the name is transliterated automatically. If that spelling is not found either, you get a warning, not an error.
+
 `language` decides what the music model sings. `tamil` sends Tamil script and `tanglish` sends romanised lyrics. `both` alternates scripts between takes, so the scorer can pick whichever ACE-Step pronounces better. You always get both scripts as files.
+
+### Manual lyrics (no API key)
+
+With no LLM key, `lyrics`/`make` writes `prompt.txt` and a `response.txt` that starts with a commented example (lines starting with `#` are ignored). Paste the chatbot reply below the comments in **any** of these formats:
+
+1. JSON: `{"tamil": "[verse]\n...", "tanglish": "[verse]\n..."}`
+2. Plain text: Tamil script first, then a line `=== TANGLISH ===`, then the Tanglish:
+   ```
+   [verse]
+   காலை சூரியன் உனக்காக உதிச்சு
+   [chorus]
+   ஹேப்பி பர்த்டே பிரியா, பிரியா
+   === TANGLISH ===
+   [verse]
+   Kaalai sooriyan unakkaaga udhichchu
+   [chorus]
+   Happy birthday Priya, Priya
+   ```
+3. Only Tamil script, or only Tanglish. The script is detected automatically and the song is generated from what exists. QA warns about the missing one.
+
+You can also skip `response.txt` and write `lyrics.ta.txt` / `lyrics.tanglish.txt` in the run folder directly. At the approval prompt, press `r` to re-check after any edit. If QA has errors the prompt offers `[y]es-anyway / [r]e-check after editing / [q]uit`. `y` continues and `report.md` records "QA overridden by user".
+
+### Resume
+
+Every stage is recorded in `run.json` (lyrics → approved → generate → score → pick). `python -m paattu resume RUN` skips what is done and continues with the files in the folder: it parses `response.txt` if the lyrics files are missing, re-checks QA, generates, scores and picks. Runs created before `run.json` existed are handled too, because stages are inferred from the files. Use `--yes` for no prompts. With `--yes`, QA errors stop the run unless you also pass `--override-qa`.
 
 ### Run folder
 
 ```
 runs/20261216-114311_birthday-priya/
+  run.json              # completed stages, qa_override, picked take
   brief.yaml  prompt.txt  response.txt  lyrics.ta.txt  lyrics.tanglish.txt  lyrics.json  qa.json
   job.json              # every generation parameter + seed per take: reproducible
   takes/take_01.wav ... transcripts/take_01.json
@@ -189,6 +226,7 @@ The suite covers brief validation, presets, lyrics prompt/parsing (with mocked b
 - `You have exceeded your ZeroGPU quota`: set `HF_TOKEN` in `.env`, wait for the reset, or use `--backend colab`.
 - `Model not fully initialized`: the Space only loads `acestep-v15-xl-turbo`, so keep that as the hf_space model (the default).
 - Whisper recall is low even though the vocals sound clear: install demucs (`requirements-gpu.txt`) and listen to `--stems` output. Dense mixes hurt recognition, and the Tamil vs Tanglish script choice matters too, so compare the two takes in a `both` run.
+- Tamil prints as boxes or `????` in PowerShell: run `chcp 65001` first and pick a terminal font with Tamil glyphs (for example **Nirmala UI**; Windows Terminal → Settings → Profile → Appearance). paattu already switches its own output to UTF-8. Add `--no-preview-text` to print only the lyric file paths.
 - Video text shows boxes: delete `assets/fonts/*.ttf` so the font downloads again.
 
 ## Roadmap

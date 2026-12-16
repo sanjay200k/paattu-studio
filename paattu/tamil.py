@@ -98,3 +98,97 @@ def parse_sections(text: str) -> list[tuple[str, list[str]]]:
 
 def latin_words(text: str) -> list[str]:
     return LATIN_WORD.findall(text)
+
+
+# --------------------------------------------------------------------------- name transliteration
+# Small rule table Latin -> Tamil, used only to *guess* how a recipient name is written in Tamil
+# script when the brief has no tamil_name. Each unit has variants (most likely first).
+_VOWELS = {  # latin -> (independent vowel, vowel sign)
+    "aa": ("ஆ", "ா"), "ee": ("ஈ", "ீ"), "ii": ("ஈ", "ீ"), "oo": ("ஊ", "ூ"), "uu": ("ஊ", "ூ"),
+    "ai": ("ஐ", "ை"), "au": ("ஔ", "ௌ"), "ae": ("ஏ", "ே"),
+    "a": ("அ", ""), "i": ("இ", "ி"), "u": ("உ", "ு"), "e": ("எ", "ெ"), "o": ("ஒ", "ொ"),
+}
+_VOWEL_ALT_SIGNS = {"e": ["ே"], "o": ["ோ"]}
+_CONS = {  # latin -> consonant variants
+    "zh": ["ழ"], "th": ["த"], "dh": ["த"], "sh": ["ஷ", "ச"], "ch": ["ச"], "ng": ["ங"], "nj": ["ஞ"],
+    "kh": ["க"], "gh": ["க"], "bh": ["ப"], "ph": ["ப"],
+    "k": ["க"], "g": ["க"], "c": ["க"], "q": ["க"], "j": ["ஜ"], "t": ["ட", "த"], "d": ["ட", "த"],
+    "n": ["ன", "ண"], "p": ["ப"], "b": ["ப"], "m": ["ம"], "y": ["ய"], "r": ["ர", "ற"],
+    "l": ["ல", "ள"], "v": ["வ"], "w": ["வ"], "s": ["ச", "ஸ"], "h": ["ஹ"], "f": ["ப"], "z": ["ஜ"],
+}
+_MAX_VARIANTS = 256
+
+
+def _units(word: str) -> list[tuple[str, str]]:
+    """Split a lowercase latin word into [('c'|'v', latin), ...] greedily (digraphs first)."""
+    out, i = [], 0
+    while i < len(word):
+        for size in (2, 1):
+            chunk = word[i:i + size]
+            if len(chunk) != size:
+                continue
+            if chunk in _VOWELS:
+                out.append(("v", chunk)); i += size; break
+            if chunk in _CONS:
+                out.append(("c", chunk)); i += size; break
+        else:
+            if word[i] == "x":
+                out += [("c", "k"), ("c", "s")]
+            i += 1
+    # word-final 'y' after a consonant is a vowel (Shanthy -> ி)
+    if len(out) >= 2 and out[-1] == ("c", "y") and out[-2][0] == "c":
+        out[-1] = ("v", "i")
+    return out
+
+
+def _word_variants(word: str) -> list[str]:
+    units = _units(word.lower())
+    results = [""]
+    for k, (kind, lat) in enumerate(units):
+        prev = units[k - 1] if k else None
+        nxt = units[k + 1] if k + 1 < len(units) else None
+        last = nxt is None
+        opts: list[str] = []
+        if kind == "v":
+            ind, sign = _VOWELS[lat]
+            if prev is None or prev[0] == "v":
+                opts = [ind]
+            else:
+                opts = [sign] + _VOWEL_ALT_SIGNS.get(lat, [])
+                if lat == "a" and last:
+                    opts = ["ா", ""]  # Priya -> பிரியா ; final short a also common
+                elif lat == "a" and nxt and nxt[0] == "c" and k + 2 < len(units) and units[k + 2][0] == "c":
+                    opts = ["", "ா"]  # Karthik -> கார்த்திக்
+        else:
+            cons = list(_CONS[lat])
+            if lat == "n" and prev is None:
+                cons = ["ந"] + cons
+            if lat in ("th", "t") and prev is not None and prev[0] == "c":
+                cons = cons + [c + PULLI + c for c in cons]  # Karthik -> ...ர்த்தி...
+            if nxt is not None and nxt[0] == "v":
+                opts = cons  # vowel sign follows
+            elif prev is None and nxt is not None:  # initial cluster: Priya -> பிரியா / ப்ரியா
+                opts = [c + "ி" for c in cons] + [c + "ு" for c in cons] + [c + PULLI for c in cons]
+            else:
+                opts = [c + PULLI for c in cons]
+        results = [r + o for r in results for o in opts][:_MAX_VARIANTS]
+    return results
+
+
+def transliterate_name(latin: str) -> list[str]:
+    """Candidate Tamil spellings of a latin name (best guess first). Empty for empty input."""
+    words = [w for w in re.findall(r"[A-Za-z]+", latin or "")]
+    if not words:
+        return []
+    combos = [""]
+    for w in words:
+        combos = [(c + " " + v).strip() for c in combos for v in _word_variants(w)][:_MAX_VARIANTS]
+    try:  # optional, better for some names; not a hard dependency
+        from indic_transliteration import sanscript  # noqa: PLC0415
+
+        extra = sanscript.transliterate(latin.lower(), sanscript.ITRANS, sanscript.TAMIL).strip()
+        if extra and extra not in combos:
+            combos.append(extra)
+    except Exception:
+        pass
+    return combos

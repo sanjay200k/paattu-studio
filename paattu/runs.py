@@ -11,6 +11,8 @@ from typing import Any
 from . import config
 from .brief import Brief, load_brief, save_brief
 
+STAGES = ["lyrics", "approved", "generate", "score", "pick"]
+
 
 @dataclass
 class Run:
@@ -39,6 +41,8 @@ class Run:
     def final_dir(self) -> Path: return self.path / "final"
     @property
     def report_file(self) -> Path: return self.path / "report.md"
+    @property
+    def run_json(self) -> Path: return self.path / "run.json"
 
     @property
     def name(self) -> str:
@@ -65,6 +69,65 @@ class Run:
 
     def lyrics_name_tamil(self) -> str:
         return self.read_json(self.lyrics_meta).get("name_tamil", "")
+
+    def has_lyrics(self) -> bool:
+        return any(p.exists() and p.read_text(encoding="utf-8").strip() for p in (self.lyrics_ta, self.lyrics_tanglish))
+
+    # ----------------------------------------------------------------- stage tracking (run.json)
+    def state(self) -> dict[str, Any]:
+        return self.read_json(self.run_json)
+
+    def _save_state(self, st: dict) -> None:
+        self.write_json(self.run_json, st)
+
+    def mark_stage(self, stage: str) -> None:
+        st = self.state()
+        st.setdefault("stages", {})[stage] = datetime.now().isoformat(timespec="seconds")
+        self._save_state(st)
+
+    def unmark_stages_from(self, stage: str) -> None:
+        """Forget `stage` and every later stage (e.g. lyrics were regenerated)."""
+        st = self.state()
+        later = STAGES[STAGES.index(stage):]
+        st["stages"] = {k: v for k, v in st.get("stages", {}).items() if k not in later}
+        self._save_state(st)
+
+    def set_flag(self, key: str, value: Any) -> None:
+        st = self.state()
+        st[key] = value
+        self._save_state(st)
+
+    def flag(self, key: str, default: Any = None) -> Any:
+        return self.state().get(key, default)
+
+    def completed_stages(self) -> list[str]:
+        """Stages marked in run.json, plus stages inferred from files (runs made before run.json)."""
+        marked = set(self.state().get("stages", {}))
+        instrumental = False
+        try:
+            instrumental = self.brief().instrumental
+        except Exception:
+            pass
+        if instrumental or self.has_lyrics():
+            marked.add("lyrics")
+        if instrumental:
+            marked.add("approved")
+        n_job = len(self.read_json(self.job_file).get("takes", [])) if self.job_file.exists() else 0
+        if self.takes() and len(self.takes()) >= max(n_job, 1):
+            marked.add("generate")
+        if self.scores_json.exists():
+            marked.add("score")
+        if (self.final_dir / "final.wav").exists():
+            marked.add("pick")
+        return [s for s in STAGES if s in marked]
+
+    def last_stage(self) -> str:
+        done = self.completed_stages()
+        return done[-1] if done else "created"
+
+    def next_stage(self) -> str | None:
+        done = set(self.completed_stages())
+        return next((s for s in STAGES if s not in done), None)
 
 
 def create_run(brief: Brief, brief_src: Path | None = None, root: Path | None = None) -> Run:
@@ -100,8 +163,13 @@ def open_run(path: str | Path) -> Run:
     return Run(p)
 
 
-def latest_run() -> Run | None:
+def list_runs() -> list[Run]:
+    """All run folders, oldest first (names start with a timestamp)."""
     if not config.RUNS_DIR.exists():
-        return None
-    dirs = sorted(d for d in config.RUNS_DIR.iterdir() if (d / "brief.yaml").exists())
-    return Run(dirs[-1]) if dirs else None
+        return []
+    return [Run(d) for d in sorted(config.RUNS_DIR.iterdir()) if (d / "brief.yaml").exists()]
+
+
+def latest_run() -> Run | None:
+    runs = list_runs()
+    return runs[-1] if runs else None

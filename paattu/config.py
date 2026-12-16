@@ -103,3 +103,21 @@ def _ctranslate2_cuda() -> bool:
 
 def ffmpeg_ok() -> bool:
     return shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+
+
+def setup_console() -> None:
+    """Make Tamil print correctly on Windows terminals: UTF-8 streams + UTF-8 console code page."""
+    import sys  # noqa: PLC0415
+
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+        except Exception:
+            pass
+    if sys.platform == "win32":
+        try:
+            import ctypes  # noqa: PLC0415
+
+            ctypes.windll.kernel32.SetConsoleOutputCP(65001)  # type: ignore[attr-defined]
+        except Exception:
+            pass

@@ -76,8 +76,22 @@ def check_sections(text: str, label: str, report: QAReport, expected: list[str] 
     if not any(t in CHORUS_TAGS for t in tags):
         report.errors.append(f"{label}: no [chorus] section")
     if expected and tags != expected:
-        report.warnings.append(f"{label}: structure {tags} differs from preset {expected}")
+        msg = f"{label}: structure {tags} differs from preset {expected}"
+        if expected[0] == "intro" and "intro" not in tags:
+            msg += " (an instrumental [intro] will be added at generation)"
+        report.warnings.append(msg)
     return sections
+
+
+def _outlier_lines(lines: list[str], counts: list[int]) -> list[tuple[int, str]]:
+    if len(lines) <= 2:
+        return list(zip(counts, lines))
+    med = statistics.median(counts)
+    out = [(c, l) for c, l in zip(counts, lines) if abs(c - med) >= 2]
+    if not out:
+        lo, hi = counts.index(min(counts)), counts.index(max(counts))
+        out = [(counts[lo], lines[lo]), (counts[hi], lines[hi])]
+    return out
 
 
 def line_balance(sections: list[tuple[str, list[str]]], label: str, report: QAReport,
@@ -92,7 +106,8 @@ def line_balance(sections: list[tuple[str, list[str]]], label: str, report: QARe
         cv = statistics.pstdev(counts) / mean if mean else 0
         stats[f"{i}:{tag}"] = counts
         if spread > max_spread or cv > max_cv:
-            report.warnings.append(f"{label}: [{tag}] #{i + 1} uneven syllables {counts} (spread {spread})")
+            detail = "".join(f"\n      ({c:>2}) {l}" for c, l in _outlier_lines(lines, counts))
+            report.warnings.append(f"{label}: [{tag}] #{i + 1} uneven syllables {counts} (spread {spread}); fix:{detail}")
     return stats
 
 
@@ -109,35 +124,53 @@ def run_qa(
     tamil_text: str,
     tanglish_text: str,
     name: str,
-    name_tamil: str = "",
+    tamil_name: str = "",
     expected_structure: list[str] | None = None,
     language: str = "both",
     english_threshold: float = 0.15,
     min_name_in_chorus: int = 2,
     banned_path: Path | None = None,
     allowlist_path: Path | None = None,
+    name_tamil_llm: str = "",
+    name_tamil: str = "",  # backwards-compatible alias of name_tamil_llm
 ) -> QAReport:
+    """tamil_name: from the brief (explicit -> missing name is an error).
+    name_tamil_llm: what the lyricist said the Tamil spelling is (guess -> missing name is a warning)."""
     rep = QAReport()
     banned = load_phrases(banned_path or config.DATA_DIR / "banned_phrases.txt")
     allow = set(load_phrases(allowlist_path or config.DATA_DIR / "english_allowlist.txt"))
     name_parts = {p.lower() for p in re.findall(r"[A-Za-z]+", name)}
+    name_tamil_llm = name_tamil_llm or name_tamil
+    if tamil_name:
+        ta_names, ta_strict = [tamil_name, name], True
+    else:
+        ta_names = [n for n in [name_tamil_llm, name, *tamil.transliterate_name(name)] if n]
+        ta_strict = False
 
+    has_ta, has_tl = bool(tamil_text.strip()), bool(tanglish_text.strip())
     need_ta = language in ("tamil", "both")
     need_tl = language in ("tanglish", "both")
-    if need_ta and not tamil.has_tamil(tamil_text):
+    if has_ta and not tamil.has_tamil(tamil_text):
         rep.errors.append("tamil: lyrics contain no Tamil script")
 
-    for label, text, needed in (("tamil", tamil_text, need_ta), ("tanglish", tanglish_text, need_tl)):
+    for label, text, needed, other in (("tamil", tamil_text, need_ta, has_tl), ("tanglish", tanglish_text, need_tl, has_ta)):
         if not text.strip():
-            (rep.errors if needed else rep.warnings).append(f"{label}: empty")
+            if needed and not other:
+                rep.errors.append(f"{label}: empty")
+            else:
+                rep.warnings.append(f"{label}: empty (generation uses the other script)" if other else f"{label}: empty")
             continue
         sections = check_sections(text, label, rep, expected_structure)
-        names = [name, name_tamil] if label == "tamil" else [name]
+        names, strict, shown = (ta_names, ta_strict, tamil_name or name) if label == "tamil" else ([name], True, name)
         for i, (tag, lines) in enumerate(sections):
             if tag in CHORUS_TAGS:
                 c = count_name(lines, names)
                 if c < min_name_in_chorus:
-                    rep.errors.append(f"{label}: [chorus] #{i + 1} mentions '{name}' {c}x (need >= {min_name_in_chorus})")
+                    msg = f"{label}: [chorus] #{i + 1} mentions '{shown}' {c}x (need >= {min_name_in_chorus})"
+                    if strict:
+                        rep.errors.append(msg)
+                    else:
+                        rep.warnings.append(msg + "; add tamil_name (name in Tamil script) to the brief so QA can check it")
         rep.stats[f"{label}_syllables"] = line_balance(sections, label, rep)
         norm = tamil.normalize(text)
         for phrase in banned:
@@ -168,7 +201,8 @@ def qa_run(run, brief=None) -> QAReport:  # run: runs.Run
         run.lyrics_ta.read_text(encoding="utf-8") if run.lyrics_ta.exists() else "",
         run.lyrics_tanglish.read_text(encoding="utf-8") if run.lyrics_tanglish.exists() else "",
         name=brief.recipient_name,
-        name_tamil=run.lyrics_name_tamil(),
+        tamil_name=brief.tamil_name,
+        name_tamil_llm=run.lyrics_name_tamil(),
         expected_structure=brief.structure,
         language=brief.language,
     )

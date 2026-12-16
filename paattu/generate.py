@@ -65,6 +65,18 @@ def to_model_tags(text: str) -> str:
     return "\n".join(out).strip()
 
 
+def ensure_structure_intro(text: str, structure: list[str]) -> str:
+    """Preset starts with [intro] but the lyrics don't: prepend an instrumental [intro] tag so the
+    model still gets the preset structure."""
+    if not structure or structure[0] != "intro" or not text.strip():
+        return text
+    tags = [l.strip()[1:-1].strip().lower() for l in text.splitlines()
+            if l.strip().startswith("[") and l.strip().endswith("]")]
+    if "intro" in tags:
+        return text
+    return "[intro]\n\n" + text.lstrip()
+
+
 def build_job(run, brief: Brief, n_takes: int = 4, base_seed: int | None = None, backend: str = "auto",
               tamil: str = "", tanglish: str = "", steps: int = 8, shift: float = 3.0,
               model: str = "acestep-v15-turbo") -> dict[str, Any]:
@@ -75,7 +87,7 @@ def build_job(run, brief: Brief, n_takes: int = 4, base_seed: int | None = None,
             lyr, script = "[Instrumental]", "none"
         else:
             raw, script = model_lyrics(brief, tamil, tanglish, i)
-            lyr = to_model_tags(raw)
+            lyr = to_model_tags(ensure_structure_intro(raw, brief.structure))
         takes.append({"index": i + 1, "seed": base_seed + i, "lyrics": lyr, "script": script})
     return {
         "version": 1,

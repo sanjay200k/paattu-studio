@@ -68,10 +68,11 @@ def build_prompt(brief: Brief) -> str:
         "\nSTYLE SAMPLE (tone and simplicity only - do NOT reuse its lines):\n" + sample + "\n" if sample else ""
     )
     memories = "\n".join(f"  {i}. {m}" for i, m in enumerate(brief.memories, 1))
+    ta_name = f"; in Tamil script write it exactly as {brief.tamil_name}" if brief.tamil_name else ""
     return f"""You are a Tamil lyricist writing an ORIGINAL song for a paying customer.
 
 BRIEF
-- Recipient name: {brief.recipient_name} (pronounced: {brief.pronunciation})
+- Recipient name: {brief.recipient_name} (pronounced: {brief.pronunciation}{ta_name})
 - Occasion: {brief.occasion}
 - Relationship to the buyer: {brief.relationship}
 - Mood: {brief.mood}
@@ -101,22 +102,94 @@ OUTPUT: only a JSON object, no markdown fences, with keys:
 
 
 # --------------------------------------------------------------------------- parsing
+RESPONSE_TEMPLATE = """\
+# Paste the chatbot reply below these comment lines. Lines starting with # are ignored.
+# Any ONE of these formats works:
+#
+# (a) JSON:
+#     {"tamil": "[verse]\\n...", "tanglish": "[verse]\\n..."}
+#
+# (b) Plain text, Tamil script first, then a line === TANGLISH ===, then the Tanglish:
+#     [verse]
+#     காலை சூரியன் உனக்காக உதிச்சு
+#     [chorus]
+#     ஹேப்பி பர்த்டே பிரியா, பிரியா
+#     === TANGLISH ===
+#     [verse]
+#     Kaalai sooriyan unakkaaga udhichchu
+#     [chorus]
+#     Happy birthday Priya, Priya
+#
+# (c) Only Tamil script, or only Tanglish: the script is detected automatically and the
+#     song is generated from what you give.
+#
+# You can also skip this file and edit lyrics.ta.txt / lyrics.tanglish.txt directly,
+# then press r at the approval prompt to re-check.
+"""
+
+TANGLISH_SPLIT = re.compile(r"^\s*=+\s*tanglish\s*=+\s*$", re.IGNORECASE | re.MULTILINE)
+TAMIL_HEADER = re.compile(r"^\s*=+\s*tamil\s*=+\s*$", re.IGNORECASE | re.MULTILINE)
+
+
+def strip_comments(text: str) -> str:
+    return "\n".join(l for l in text.replace("\r\n", "\n").splitlines() if not l.lstrip().startswith("#"))
+
+
+def has_content(text: str) -> bool:
+    """True if response text has anything besides # comment lines and whitespace."""
+    return bool(strip_comments(text).strip())
+
+
+def detect_script(text: str) -> str:
+    """'tamil' if most letters are Tamil script, 'tanglish' if Latin, '' if no letters."""
+    from .tamil import is_tamil_char  # noqa: PLC0415
+
+    ta = sum(1 for c in text if is_tamil_char(c))
+    lat = sum(1 for c in text if c.isascii() and c.isalpha())
+    # section tags like [verse] are Latin in both scripts; don't count them
+    lat -= sum(len(m) for m in re.findall(r"\[([a-zA-Z -]+)\]", text))
+    if ta == 0 and lat <= 0:
+        return ""
+    return "tamil" if ta > max(lat, 0) else "tanglish"
+
+
 def parse_response(text: str) -> dict:
-    t = text.strip()
+    """-> {"tamil": str, "tanglish": str, ...}; one of the two may be empty (never both)."""
+    t = strip_comments(text).strip()
     t = re.sub(r"^```(?:json)?\s*|\s*```$", "", t, flags=re.IGNORECASE | re.MULTILINE).strip()
+    if not t:
+        raise LyricsBackendError("response is empty")
     m = re.search(r"\{.*\}", t, flags=re.DOTALL)
     if m:
         try:
             data = json.loads(m.group(0))
-            if "tamil" in data and "tanglish" in data:
-                return data
+            if isinstance(data, dict) and ("tamil" in data or "tanglish" in data):
+                data["tamil"] = str(data.get("tamil") or "")
+                data["tanglish"] = str(data.get("tanglish") or "")
+                if data["tamil"].strip() or data["tanglish"].strip():
+                    return data
         except json.JSONDecodeError:
             pass
-    # fallback: "TAMIL:" ... "TANGLISH:" blocks
+    # (b) "=== TANGLISH ===" separator, Tamil first
+    parts = TANGLISH_SPLIT.split(t, maxsplit=1)
+    if len(parts) == 2:
+        return {"tamil": TAMIL_HEADER.sub("", parts[0]).strip(), "tanglish": parts[1].strip()}
+    # legacy: "TAMIL:" ... "TANGLISH:" blocks
     m2 = re.search(r"tamil\s*:?\s*\n(.*?)\n\s*tanglish\s*:?\s*\n(.*)", t, flags=re.IGNORECASE | re.DOTALL)
     if m2:
         return {"tamil": m2.group(1).strip(), "tanglish": m2.group(2).strip()}
-    raise LyricsBackendError("could not parse lyrics response: expected JSON with 'tamil' and 'tanglish'")
+    # (c) a single block: detect the script
+    body = TAMIL_HEADER.sub("", t).strip()
+    looks_like_lyrics = bool(re.search(r"^\s*\[[^\]]+\]\s*$", body, re.MULTILINE)) or len(body.splitlines()) >= 2
+    script = detect_script(body) if looks_like_lyrics else ""
+    if script == "tamil":
+        return {"tamil": body, "tanglish": ""}
+    if script == "tanglish":
+        return {"tamil": "", "tanglish": body}
+    raise LyricsBackendError(
+        "could not parse lyrics response: use JSON {\"tamil\", \"tanglish\"}, two blocks split by "
+        "'=== TANGLISH ===', or a single block of Tamil or Tanglish lyrics"
+    )
 
 
 # --------------------------------------------------------------------------- backends
@@ -227,10 +300,15 @@ def generate_lyrics(
                     f"no LLM backend available ({'; '.join(errors) or 'no keys set'}). "
                     f"Paste {prompt_path} into any free chatbot and save its reply to {response_path}."
                 )
-            if not response_path.exists():
-                response_path.write_text("", encoding="utf-8")
+            if not response_path.exists() or not has_content(response_path.read_text(encoding="utf-8")):
+                response_path.write_text(RESPONSE_TEMPLATE, encoding="utf-8")
             wait_for_paste(prompt_path, response_path)
             raw = response_path.read_text(encoding="utf-8")
+            if not has_content(raw):  # user edited lyrics.ta.txt / lyrics.tanglish.txt directly
+                files = {k: (out_dir / f).read_text(encoding="utf-8") if (out_dir / f).exists() else ""
+                         for k, f in (("tamil", "lyrics.ta.txt"), ("tanglish", "lyrics.tanglish.txt"))}
+                if any(v.strip() for v in files.values()):
+                    raw = json.dumps(files, ensure_ascii=False)
         else:
             try:
                 raw = BACKENDS[name][1](prompt)
@@ -238,16 +316,22 @@ def generate_lyrics(
                 errors.append(f"{name}: {e}")
                 continue
             response_path.write_text(raw, encoding="utf-8")
-        data = parse_response(raw)
-        return Lyrics(
-            tamil=_clean(data["tamil"]),
-            tanglish=_clean(data["tanglish"]),
-            name_tamil=str(data.get("name_tamil", "")).strip(),
-            title=str(data.get("title", "")).strip(),
-            backend=name,
-            raw=raw,
-        )
+        return lyrics_from_raw(raw, name)
     raise LyricsBackendError("all lyrics backends failed: " + "; ".join(errors))
+
+
+def lyrics_from_raw(raw: str, backend: str = "manual") -> Lyrics:
+    """Parse a reply (any supported format) into Lyrics; a missing script stays empty."""
+    data = parse_response(raw)
+    ta, tl = data["tamil"], data["tanglish"]
+    return Lyrics(
+        tamil=_clean(ta) if ta.strip() else "",
+        tanglish=_clean(tl) if tl.strip() else "",
+        name_tamil=str(data.get("name_tamil", "") or "").strip(),
+        title=str(data.get("title", "") or "").strip(),
+        backend=backend,
+        raw=raw,
+    )
 
 
 def _clean(text: str) -> str:
@@ -261,8 +345,12 @@ def _clean(text: str) -> str:
 
 
 def save_lyrics(lyr: Lyrics, ta_path: Path, tanglish_path: Path, meta_path: Path) -> None:
-    ta_path.write_text(lyr.tamil, encoding="utf-8")
-    tanglish_path.write_text(lyr.tanglish, encoding="utf-8")
+    """Writes only the scripts that exist (a stale file for a missing script is removed)."""
+    for path, text in ((ta_path, lyr.tamil), (tanglish_path, lyr.tanglish)):
+        if text.strip():
+            path.write_text(text, encoding="utf-8")
+        else:
+            path.unlink(missing_ok=True)
     meta_path.write_text(json.dumps(
         {"title": lyr.title, "name_tamil": lyr.name_tamil, "backend": lyr.backend}, ensure_ascii=False, indent=2
     ), encoding="utf-8")
@@ -276,6 +364,10 @@ def model_lyrics(brief: Brief, tamil: str, tanglish: str, take_index: int = 0) -
     """
     if brief.instrumental:
         return "[inst]", "none"
+    if not tanglish.strip():  # only one script provided: sing what exists
+        return tamil, "tamil"
+    if not tamil.strip():
+        return tanglish, "tanglish"
     if brief.language == "tamil":
         return tamil, "tamil"
     if brief.language == "tanglish":

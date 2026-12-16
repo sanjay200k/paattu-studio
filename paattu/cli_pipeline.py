@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import os
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import typer
+from rich.markup import escape
 
 from .brief import load_brief
 from .cli import _fail, app, console
@@ -25,30 +27,100 @@ def _open_in_editor(path: Path) -> None:
 
 
 def _wait_for_paste(prompt_path: Path, response_path: Path) -> None:
+    from .lyrics import has_content  # noqa: PLC0415
+
+    run_dir = response_path.parent
+    direct = [run_dir / "lyrics.ta.txt", run_dir / "lyrics.tanglish.txt"]
+    if has_content(response_path.read_text(encoding="utf-8")):
+        return  # already pasted (e.g. on resume)
     console.print(
         "\n[bold]Manual lyrics mode[/] (no LLM key found).\n"
         f"1. Open [cyan]{prompt_path}[/] and paste it into any free chatbot.\n"
-        f"2. Paste the full reply into [cyan]{response_path}[/] and save.\n"
+        f"2. Paste the reply into [cyan]{response_path}[/] below the # example lines and save.\n"
+        "   Accepted: JSON {\"tamil\", \"tanglish\"}, Tamil + '=== TANGLISH ===' + Tanglish, or only one script.\n"
+        f"   Or write the lyrics straight into {direct[0].name} / {direct[1].name} in the run folder.\n"
     )
     _open_in_editor(prompt_path)
     _open_in_editor(response_path)
     while True:
-        typer.prompt("Press Enter when response.txt is saved", default="", show_default=False)
-        if response_path.read_text(encoding="utf-8").strip():
+        typer.prompt("Press Enter when response.txt (or a lyrics file) is saved", default="", show_default=False)
+        if has_content(response_path.read_text(encoding="utf-8")):
             return
-        console.print("[yellow]response.txt is still empty.[/]")
+        if any(f.exists() and f.read_text(encoding="utf-8").strip() for f in direct):
+            return
+        console.print("[yellow]response.txt has no lyrics yet (only # comment lines).[/]")
 
 
-def print_qa(rep) -> None:
+def resume_cmd(run: Run, extra: str = "") -> str:
+    p = str(run.path)
+    return f"python -m paattu resume {chr(34) + p + chr(34) if ' ' in p else p}{extra}"
+
+
+def print_resume_hint(run: Run, extra: str = "") -> None:
+    console.print(f"\nResume with: [bold]{escape(resume_cmd(run, extra))}[/]", soft_wrap=True)
+
+
+@contextmanager
+def resume_on_stop(run: Run):
+    """Any failure/stop inside prints the resume command."""
+    try:
+        yield
+    except typer.Exit as e:
+        if getattr(e, "exit_code", 0):
+            print_resume_hint(run)
+        raise
+    except KeyboardInterrupt:
+        print_resume_hint(run)
+        raise typer.Exit(130)
+    except Exception:
+        print_resume_hint(run)
+        raise
+
+
+def print_qa(rep, show_text: bool = True) -> None:
     for e in rep.errors:
-        console.print(f"  [red]ERROR[/] {e}")
+        console.print(f"  [red]ERROR[/] {escape(e)}")
     for w in rep.warnings:
-        console.print(f"  [yellow]warn[/]  {w}")
+        if not show_text and "; fix:" in w:
+            w = w.split("; fix:")[0] + " (see the lyrics file)"
+        console.print(f"  [yellow]warn[/]  {escape(w)}")
     console.print("[green]Lyrics QA passed[/]" if rep.ok else "[red]Lyrics QA FAILED[/]")
 
 
-def do_lyrics(brief_path: Path, backend: str = "auto", open_editor: bool = True) -> Run:
-    from .lyrics import LyricsBackendError, generate_lyrics, save_lyrics  # noqa: PLC0415
+def show_lyrics(run: Run, show_text: bool = True) -> None:
+    files = [f for f in (run.lyrics_ta, run.lyrics_tanglish) if f.exists() and f.read_text(encoding="utf-8").strip()]
+    if not show_text:
+        console.print("Lyrics files:")
+        for f in files:
+            console.print(f"  [cyan]{f}[/]")
+        return
+    f = files[0] if files else None
+    if f:
+        console.rule(f"Lyrics ({'Tamil' if f == run.lyrics_ta else 'Tanglish'})")
+        console.print(escape(f.read_text(encoding="utf-8")))
+
+
+def write_lyrics_into(run: Run, brief, backend: str = "auto") -> None:
+    """Fill run with lyrics: parse an existing response.txt (resume) or ask the lyrics backend."""
+    from .lyrics import (LyricsBackendError, generate_lyrics, has_content,  # noqa: PLC0415
+                         lyrics_from_raw, save_lyrics)
+
+    resp = run.path / "response.txt"
+    try:
+        if resp.exists() and has_content(resp.read_text(encoding="utf-8")):
+            lyr = lyrics_from_raw(resp.read_text(encoding="utf-8"), "manual")
+        else:
+            lyr = generate_lyrics(brief, run.path, backend=backend, wait_for_paste=_wait_for_paste)
+    except LyricsBackendError as e:
+        _fail(str(e))
+    save_lyrics(lyr, run.lyrics_ta, run.lyrics_tanglish, run.lyrics_meta)
+    run.unmark_stages_from("lyrics")
+    run.mark_stage("lyrics")
+    written = [f.name for f in (run.lyrics_ta, run.lyrics_tanglish) if f.exists()]
+    console.print(f"Lyrics written by [bold]{lyr.backend}[/]: {', '.join(written)}")
+
+
+def do_lyrics(brief_path: Path, backend: str = "auto", open_editor: bool = True, show_text: bool = True) -> Run:
     from .lyrics_qa import qa_run  # noqa: PLC0415
 
     try:
@@ -59,18 +131,15 @@ def do_lyrics(brief_path: Path, backend: str = "auto", open_editor: bool = True)
     console.print(f"Run folder: [cyan]{run.path}[/]")
     if brief.instrumental:
         console.print("Instrumental preset - lyrics skipped.")
+        run.mark_stage("lyrics")
         return run
-    try:
-        lyr = generate_lyrics(brief, run.path, backend=backend, wait_for_paste=_wait_for_paste)
-    except LyricsBackendError as e:
-        _fail(str(e))
-    save_lyrics(lyr, run.lyrics_ta, run.lyrics_tanglish, run.lyrics_meta)
-    console.print(f"Lyrics written by [bold]{lyr.backend}[/]: {run.lyrics_ta.name}, {run.lyrics_tanglish.name}")
-    rep = qa_run(run, brief)
-    print_qa(rep)
+    with resume_on_stop(run):
+        write_lyrics_into(run, brief, backend)
+    print_qa(qa_run(run, brief), show_text)
     if open_editor:
-        _open_in_editor(run.lyrics_ta)
-        _open_in_editor(run.lyrics_tanglish)
+        for f in (run.lyrics_ta, run.lyrics_tanglish):
+            if f.exists():
+                _open_in_editor(f)
         console.print("Edit the lyrics files if needed; QA re-runs automatically before generation.")
     return run
 
@@ -80,16 +149,69 @@ def lyrics(
     brief: Path = typer.Argument(..., help="Brief YAML file"),
     backend: str = typer.Option("auto", help="auto|gemini|groq|ollama|manual"),
     open_editor: bool = typer.Option(True, "--open/--no-open", help="Open lyrics in the default editor"),
+    no_preview_text: bool = typer.Option(False, "--no-preview-text", help="Print file paths instead of lyric text"),
 ) -> None:
     """Generate + QA lyrics for BRIEF into a new run folder."""
-    run = do_lyrics(brief, backend, open_editor)
-    console.print(f"\nNext: [bold]python -m paattu generate {run.path}[/]")
+    run = do_lyrics(brief, backend, open_editor, show_text=not no_preview_text)
+    console.print(f"\nNext: [bold]python -m paattu generate {run.path}[/]  (or: {resume_cmd(run)})")
+
+
+def approve_lyrics(run: Run, brief=None, *, ask: bool = True, override_qa: bool = False,
+                   show_text: bool = True, interactive: bool = True) -> None:
+    """QA loop before generation. Returns when approved; raises typer.Exit when the user quits.
+
+    ask=False: no prompt when QA passes (still prompts on errors unless override_qa).
+    interactive=False (--yes): never prompts; QA errors stop with the resume command unless override_qa.
+    With QA errors the user can choose [y]es-anyway (logged in run.json / report.md).
+    """
+    from .lyrics_qa import qa_run  # noqa: PLC0415
+
+    brief = brief or run.brief()
+    if brief.instrumental:
+        run.mark_stage("approved")
+        return
+    if not run.has_lyrics():
+        _fail(f"no lyrics in {run.path}; write them (or paste into response.txt) and resume")
+    first = True
+    while True:
+        rep = qa_run(run, brief)
+        if ask or not rep.ok or first:
+            show_lyrics(run, show_text) if (ask and first) else None
+            print_qa(rep, show_text)
+        first = False
+        if rep.ok and (not ask or not interactive):
+            break
+        if not rep.ok and override_qa:
+            console.print("[yellow]QA errors overridden (--override-qa)[/]")
+            run.set_flag("qa_override", True)
+            break
+        if not rep.ok and not interactive:
+            console.print("[red]Lyrics QA has errors.[/] Fix the lyrics files, or pass --override-qa to continue anyway.")
+            print_resume_hint(run, " --override-qa")
+            raise typer.Exit(1)
+        choices = "[y]es-anyway / [r]e-check after editing / [q]uit" if not rep.ok else \
+                  "[y]es / [r]e-check after editing / [q]uit"
+        label = "QA has errors. Continue?" if not rep.ok else "Approve lyrics?"
+        ans = typer.prompt(f"{label} {choices}", default="r" if not rep.ok else "y").strip().lower()
+        if ans.startswith("q"):
+            console.print("Stopped.")
+            print_resume_hint(run)
+            raise typer.Exit(0)
+        if ans.startswith("r"):
+            show_lyrics(run, show_text)
+            continue
+        if ans.startswith("y"):
+            if not rep.ok:
+                console.print("[yellow]QA overridden by user[/] (logged in report.md)")
+            run.set_flag("qa_override", not rep.ok)
+            break
+    run.mark_stage("approved")
 
 
 def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed: int | None = None,
-                import_zip: Path | None = None, model: str = "", steps: int = 8) -> Run:
+                import_zip: Path | None = None, model: str = "", steps: int = 8, approved: bool = False,
+                override_qa: bool = False, show_text: bool = True) -> Run:
     from . import generate as gen  # noqa: PLC0415
-    from .lyrics_qa import qa_run  # noqa: PLC0415
 
     try:
         run = open_run(run_ref)
@@ -100,17 +222,15 @@ def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed
     if import_zip:
         files = gen.import_takes(import_zip, run.takes_dir)
         console.print(f"[green]Imported {len(files)} takes[/] into {run.takes_dir}")
+        run.unmark_stages_from("generate")
+        run.mark_stage("generate")
         return run
 
     tamil_text = tanglish_text = ""
     if not brief.instrumental:
-        if not run.lyrics_ta.exists():
-            _fail(f"no lyrics in {run.path}; run `python -m paattu lyrics BRIEF` first")
-        rep = qa_run(run, brief)  # re-check after manual edits
-        print_qa(rep)
-        if not rep.ok:
-            _fail("fix the lyrics (see errors above) and re-run generate")
-        tamil_text = run.lyrics_ta.read_text(encoding="utf-8")
+        if not approved:  # re-check after manual edits; errors offer yes-anyway
+            approve_lyrics(run, brief, ask=False, override_qa=override_qa, show_text=show_text)
+        tamil_text = run.lyrics_ta.read_text(encoding="utf-8") if run.lyrics_ta.exists() else ""
         tanglish_text = run.lyrics_tanglish.read_text(encoding="utf-8") if run.lyrics_tanglish.exists() else ""
 
     try:
@@ -122,12 +242,13 @@ def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed
     console.print(f"Backend [bold]{b.name}[/]: {b.available()[1]}")
     console.print(f"Caption: {job['caption']}")
     console.print(f"Model {model}; {takes} takes, seeds {job['base_seed']}..{job['base_seed'] + takes - 1}, {job['duration']} s, {job['bpm']} bpm")
+    run.unmark_stages_from("generate")
     if b.name == "colab":
         gen.run_generation(run, job, b)
         console.print(
             f"\nWrote [cyan]{run.job_file}[/]. Open notebooks/acestep_colab.ipynb in Google Colab (T4 GPU),\n"
             f"upload job.json, run all, download takes.zip, then:\n"
-            f"  [bold]python -m paattu generate {run.path} --backend colab --import takes.zip[/]"
+            f"  [bold]{escape(resume_cmd(run, ' --import takes.zip'))}[/]", soft_wrap=True
         )
         raise typer.Exit(0)
     try:
@@ -137,6 +258,7 @@ def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed
         _fail(f"{e}\nTip: try --backend colab, or set HF_TOKEN for more ZeroGPU quota.")
     for f in files:
         console.print(f"  [green]+[/] {f.relative_to(run.path)}")
+    run.mark_stage("generate")
     return run
 
 
@@ -149,9 +271,12 @@ def generate(
     model: str = typer.Option("", help="ACE-Step model (default: xl-turbo on hf_space, turbo locally/Colab)"),
     steps: int = typer.Option(8, help="Diffusion steps (turbo: 8)"),
     import_zip: Path = typer.Option(None, "--import", help="Import takes.zip from the Colab notebook"),
+    override_qa: bool = typer.Option(False, "--override-qa", help="Continue even if lyrics QA has errors"),
+    no_preview_text: bool = typer.Option(False, "--no-preview-text", help="Print file paths instead of lyric text"),
 ) -> None:
     """Generate N takes for RUN."""
-    r = do_generate(run, takes, backend, seed, import_zip, model, steps)
+    r = do_generate(run, takes, backend, seed, import_zip, model, steps, override_qa=override_qa,
+                    show_text=not no_preview_text)
     console.print(f"\nNext: [bold]python -m paattu score {r.path}[/]")
 
 
@@ -194,6 +319,8 @@ def do_score(run_ref) -> tuple[Run, list[dict]]:
         _fail(str(e))
     rows = [r.row() for r in results]
     write_report(run, rows)
+    run.unmark_stages_from("score")
+    run.mark_stage("score")
     print_scores(rows, brief.instrumental)
     console.print(f"Wrote {run.scores_csv.name}, {run.report_file.name}")
     return run, rows
@@ -285,6 +412,8 @@ def do_pick(run_ref, take_n: int, video: bool = True, stems: bool = False, vocal
         scores = [{"take": src.stem, "total": 0.0}]
     picked = f"take_{take_n:02d}"
     write_report(run, scores, final=final_metrics, picked=picked)
+    run.set_flag("picked", take_n)
+    run.mark_stage("pick")
     rep = run.report_file.read_text(encoding="utf-8")
     passed = "Overall: **PASS**" in rep
     console.print(f"\nFinal: {final_metrics['lufs']:.1f} LUFS, {final_metrics['true_peak']:.1f} dBTP, "
@@ -306,6 +435,49 @@ def pick(
     do_pick(run, take, video, stems, vocal_gain, background)
 
 
+def continue_pipeline(run: Run, *, takes: int = 4, backend: str = "auto", lyrics_backend: str = "auto",
+                      seed: int | None = None, video: bool = True, stems: bool = False,
+                      background: Path | None = None, yes: bool = False, override_qa: bool = False,
+                      show_text: bool = True, import_zip: Path | None = None) -> None:
+    """Run every stage that is not done yet: lyrics -> approve -> generate -> score -> pick."""
+    import json  # noqa: PLC0415
+
+    b = run.brief()
+    done = run.completed_stages()
+    console.print(f"Run [cyan]{run.path}[/]; done: {', '.join(done) or 'nothing yet'}")
+    if "lyrics" not in done:
+        write_lyrics_into(run, b, lyrics_backend)
+        done = run.completed_stages()
+
+    if import_zip:
+        do_generate(run.path, import_zip=import_zip)
+    elif "generate" not in done:
+        if not b.instrumental:
+            approve_lyrics(run, b, ask=not yes, show_text=show_text, interactive=not yes,
+                           override_qa=override_qa or ("approved" in done and bool(run.flag("qa_override"))))
+        do_generate(run.path, takes, backend, seed, approved=True)  # colab exports and exits
+    done = run.completed_stages()
+
+    if "score" not in done:
+        _, rows = do_score(run.path)
+    else:
+        rows = json.loads(run.scores_json.read_text(encoding="utf-8"))
+        console.print(f"Scores already in {run.scores_json.name}")
+    if not rows:
+        _fail("no scored takes")
+
+    if "pick" in done:
+        console.print(f"Already picked take {run.flag('picked', '?')}; outputs in [cyan]{run.final_dir}[/]")
+        console.print(f"Report: [cyan]{run.report_file}[/]")
+        return
+    console.rule("Top 3")
+    print_scores(rows, b.instrumental, top=3)
+    best = int(rows[0]["take"].split("_")[-1])
+    take_n = best if yes else typer.prompt("Pick take number", default=best, type=int)
+    do_pick(run.path, take_n, video, stems, 0.0, background)
+    console.print(f"\n[bold green]Done.[/] Outputs in [cyan]{run.final_dir}[/]")
+
+
 @app.command()
 def make(
     brief: Path = typer.Argument(..., help="Brief YAML file"),
@@ -317,39 +489,103 @@ def make(
     stems: bool = typer.Option(False),
     background: Path = typer.Option(None),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip the approval pauses (auto-pick the best take)"),
+    override_qa: bool = typer.Option(False, "--override-qa", help="Continue even if lyrics QA has errors"),
+    no_preview_text: bool = typer.Option(False, "--no-preview-text", help="Print file paths instead of lyric text"),
 ) -> None:
     """Full pipeline: lyrics -> approval -> generate -> score -> top 3 -> pick -> outputs."""
-    from .lyrics_qa import qa_run  # noqa: PLC0415
+    try:
+        b = load_brief(brief)
+    except Exception as e:
+        _fail(f"invalid brief {brief}:\n{e}")
+    run = create_run(b, brief)
+    with resume_on_stop(run):
+        continue_pipeline(run, takes=takes, backend=backend, lyrics_backend=lyrics_backend, seed=seed,
+                          video=video, stems=stems, background=background, yes=yes,
+                          override_qa=override_qa, show_text=not no_preview_text)
 
-    run = do_lyrics(brief, lyrics_backend, open_editor=not yes)
-    b = run.brief()
-    if not b.instrumental:
-        while True:
-            console.rule("Lyrics (Tamil)")
-            console.print(run.lyrics_ta.read_text(encoding="utf-8"))
-            if yes:
-                break
-            ans = typer.prompt("Approve lyrics? [y]es / [r]e-check after editing / [q]uit", default="y").lower()
-            if ans.startswith("q"):
-                console.print(f"Stopped. Resume later with: python -m paattu generate {run.name}")
-                raise typer.Exit(0)
-            if ans.startswith("r"):
-                print_qa(qa_run(run, b))
-                continue
-            break
-    if backend == "colab":
-        do_generate(run.path, takes, "colab", seed)  # exits after exporting
-    do_generate(run.path, takes, backend, seed)
-    _, rows = do_score(run.path)
-    console.rule("Top 3")
-    print_scores(rows, b.instrumental, top=3)
-    best = int(rows[0]["take"].split("_")[-1])
-    if yes:
-        take_n = best
-    else:
-        take_n = typer.prompt("Pick take number", default=best, type=int)
-    do_pick(run.path, take_n, video, stems, 0.0, background)
-    console.print(f"\n[bold green]Done.[/] Outputs in [cyan]{run.final_dir}[/]")
+
+@app.command()
+def resume(
+    run: str = typer.Argument(..., help="Run folder (path, name, or unique part)"),
+    takes: int = typer.Option(4, min=1, max=8),
+    backend: str = typer.Option("auto", help="Music backend: auto|hf_space|local|colab"),
+    lyrics_backend: str = typer.Option("auto", help="auto|gemini|groq|ollama|manual (only if lyrics are missing)"),
+    seed: int = typer.Option(None),
+    video: bool = typer.Option(True, "--video/--no-video"),
+    stems: bool = typer.Option(False),
+    background: Path = typer.Option(None),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Skip the approval pauses (auto-pick the best take)"),
+    override_qa: bool = typer.Option(False, "--override-qa", help="Continue even if lyrics QA has errors"),
+    no_preview_text: bool = typer.Option(False, "--no-preview-text", help="Print file paths instead of lyric text"),
+    import_zip: Path = typer.Option(None, "--import", help="Import takes.zip from the Colab notebook, then continue"),
+) -> None:
+    """Continue RUN from its last completed stage using the files already in the folder."""
+    try:
+        r = open_run(run)
+    except FileNotFoundError as e:
+        _fail(str(e))
+    with resume_on_stop(r):
+        continue_pipeline(r, takes=takes, backend=backend, lyrics_backend=lyrics_backend, seed=seed,
+                          video=video, stems=stems, background=background, yes=yes, override_qa=override_qa,
+                          show_text=not no_preview_text, import_zip=import_zip)
+
+
+def _run_or_latest(run: str | None) -> Run:
+    from .runs import latest_run  # noqa: PLC0415
+
+    if run:
+        try:
+            return open_run(run)
+        except FileNotFoundError as e:
+            _fail(str(e))
+    r = latest_run()
+    if r is None:
+        _fail("no runs yet")
+    return r
+
+
+@app.command()
+def report(run: str = typer.Argument(None, help="Run folder (default: the latest run)")) -> None:
+    """Print report.md of RUN (or of the latest run)."""
+    r = _run_or_latest(run)
+    if r.report_file.exists():
+        console.print(r.report_file.read_text(encoding="utf-8"), markup=False, highlight=False, soft_wrap=True)
+        console.print(f"({r.report_file})", markup=False, highlight=False, soft_wrap=True)
+        return
+    console.print(f"No report.md yet for {r.name} (stage: {r.last_stage()}).", markup=False, soft_wrap=True)
+    qa = r.read_json(r.qa_file)
+    if qa:
+        console.print(f"Lyrics QA: {'ok' if qa.get('ok') else 'FAILED'}" +
+                      (" (overridden by user)" if r.flag("qa_override") else ""), markup=False, soft_wrap=True)
+        for e in qa.get("errors", []):
+            console.print(f"  ERROR {e}", markup=False, highlight=False, soft_wrap=True)
+        for w in qa.get("warnings", []):
+            console.print(f"  warn  {w}", markup=False, highlight=False, soft_wrap=True)
+    nxt = r.next_stage()
+    if nxt:
+        console.print(f"Next stage: {nxt}. Continue with: {resume_cmd(r)}", markup=False, soft_wrap=True)
+
+
+@app.command("runs")
+def runs_cmd(limit: int = typer.Option(15, help="How many recent runs to show")) -> None:
+    """List recent runs with their last stage and PASS/FAIL."""
+    from rich.table import Table  # noqa: PLC0415
+
+    from .report import report_result  # noqa: PLC0415
+    from .runs import list_runs  # noqa: PLC0415
+
+    runs = list_runs()[-limit:][::-1]
+    if not runs:
+        console.print("No runs yet.")
+        return
+    t = Table(title="recent runs")
+    for c in ("run", "stage", "result"):
+        t.add_column(c, overflow="fold")
+    for r in runs:
+        res = report_result(r)
+        color = "green" if res.startswith(("PASS", "QA ok")) else ("red" if "FAIL" in res else "white")
+        t.add_row(r.name, r.last_stage(), f"[{color}]{escape(res)}[/]")
+    console.print(t)
 
 
 @app.command("space-info")

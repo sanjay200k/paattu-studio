@@ -13,6 +13,8 @@ from . import config
 from .brief import Brief, save_brief, slugify
 from .presets import list_preset_names, load_all
 
+config.setup_console()  # UTF-8 output so Tamil prints on Windows terminals
+
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Tamil song pipeline: brief -> lyrics -> music -> final files.")
 console = Console()
 
@@ -57,7 +59,14 @@ def doctor() -> None:
     row("demucs (stems)", _has("demucs") or None, "installed" if _has("demucs") else "optional, see requirements-gpu.txt")
     font = config.FONTS_DIR / "NotoSansTamil-Regular.ttf"
     row("tamil font", font.exists() or None, str(font) if font.exists() else "downloaded on first video render")
+    enc = (getattr(sys.stdout, "encoding", "") or "?").lower()
+    row("terminal", enc.replace("-", "") == "utf8" or None, f"stdout encoding {enc}")
     console.print(t)
+    console.print(
+        "Tip (Windows): if Tamil shows as boxes or ????, run [bold]chcp 65001[/] in the terminal first and use a "
+        "font with Tamil glyphs (e.g. [bold]Nirmala UI[/]) in the terminal settings. "
+        "Use [bold]--no-preview-text[/] to print only file paths instead of lyrics."
+    )
 
 
 def _has(mod: str) -> bool:
@@ -97,6 +106,9 @@ def new_brief() -> None:
         data["mood"] = typer.prompt("Mood", default="positive")
     else:
         data["recipient_name"] = typer.prompt("Recipient name")
+        tn = typer.prompt("Name in Tamil script, e.g. பிரியா (optional, blank = auto)", default="", show_default=False)
+        if tn.strip():
+            data["tamil_name"] = tn.strip()
         data["pronunciation"] = typer.prompt("Pronunciation hint", default=data["recipient_name"])
         data["occasion"] = typer.prompt("Occasion", default=preset)
         data["relationship"] = typer.prompt("Relationship (to the buyer)", default="friend")

@@ -181,7 +181,7 @@ def score_run(run, progress=None) -> list[TakeScore]:
     job = run.read_json(run.job_file)
     by_index = {t["index"]: t for t in job.get("takes", [])}
     lyrics_ta = run.lyrics_ta.read_text(encoding="utf-8") if run.lyrics_ta.exists() else ""
-    names = [brief.recipient_name, run.lyrics_name_tamil()]
+    names = [n for n in (brief.recipient_name, brief.tamil_name, run.lyrics_name_tamil()) if n]
     results = []
     for take in takes:
         if progress:

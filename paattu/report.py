@@ -51,6 +51,9 @@ def write_report(run, scores: list[dict], final: dict | None = None, picked: str
              f"- Preset: **{brief.preset}** | length: {brief.length} ({brief.target_seconds} s) | vocal: {brief.vocal} | bpm: {brief.effective_bpm}"]
     if not brief.instrumental:
         lines.append(f"- For: **{brief.recipient_name}** ({brief.occasion}, {brief.relationship})")
+    if run.flag("qa_override"):
+        lines.append("- **QA overridden by user** (lyrics approved despite QA errors):")
+        lines += [f"  - {e}" for e in run.read_json(run.qa_file).get("errors", [])]
     job = run.read_json(run.job_file)
     if job:
         lines.append(f"- Backend: {job.get('backend')} | model: {job.get('model')} | base seed: {job.get('base_seed')}")
@@ -89,3 +92,23 @@ def write_report(run, scores: list[dict], final: dict | None = None, picked: str
     text = "\n".join(lines) + "\n"
     run.report_file.write_text(text, encoding="utf-8")
     return text
+
+
+def report_result(run) -> str:
+    """PASS/FAIL from report.md, else lyrics QA status, else '-'."""
+    if run.report_file.exists():
+        text = run.report_file.read_text(encoding="utf-8")
+        if "Overall: **PASS**" in text:
+            return "PASS"
+        if "Overall: **FAIL**" in text:
+            return "FAIL"
+        if "is **PASS** (pre-master)" in text:
+            return "PASS (pre-master)"
+        if "is **FAIL** (pre-master)" in text:
+            return "FAIL (pre-master)"
+    qa = run.read_json(run.qa_file)
+    if qa:
+        if qa.get("ok"):
+            return "QA ok"
+        return "QA FAIL (overridden)" if run.flag("qa_override") else "QA FAIL"
+    return "-"
