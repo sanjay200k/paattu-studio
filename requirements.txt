@@ -1,0 +1,3 @@
+# Core (pure Python, no paid services)
+# Audio uses ffmpeg (install separately, no Python package needed)
+gradio_client>=1.0   # optional: call ACE-Step Hugging Face Space for free

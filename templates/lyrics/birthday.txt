@@ -1,0 +1,18 @@
+[verse]
+$mem1 nyabagam irukku
+Un sirippu veetukku velicham
+$mem2 ellam inniku
+Oru paattaa unakku varudhu
+
+[chorus]
+Happy birthday $nickname
+Un naal inniku, $name
+Vaazhga nee nooraandu
+Engal anbu ennaikkum unakku
+
+[verse]
+$mem3 marakka mudiyaadhu
+Nee irundha podhum santhosham
+
+[chorus]
+Happy birthday $nickname ...

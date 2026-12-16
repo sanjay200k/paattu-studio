@@ -1,0 +1,17 @@
+[verse]
+Chinna vayasula $mem1
+Un kai pidichu nadandhen
+$mem2 nee kudutha thairiyam
+Ennaikkum ennoda
+
+[chorus]
+$nickname, en $relationship
+Nee illaama naan illa, $name
+Nandri solla vaarthai illa
+Indha paattu unakkaaga
+
+[verse]
+$mem3 ...
+
+[chorus]
+$nickname ...

@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+# customer data stays local, never pushed
+data/*.csv
+orders/*/
+templates/voice_tag.mp3

@@ -1,0 +1,17 @@
+[verse]
+Mudhal mudhala $mem1
+Andha naal ippo kooda kannula
+$mem2 nee sonna vaarthai
+Innum nenjukkulla
+
+[chorus]
+$nickname, en uyire
+Un peyar sonnaale podhum, $name
+Ennaikkum unnodu naan
+Indha paattu unakku mattum
+
+[bridge]
+$mem3 ...
+
+[chorus]
+$nickname, en uyire ...
