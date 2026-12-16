@@ -1,0 +1,213 @@
+# How it works
+
+This page follows one song from the brief to the finished files. Each stage says what it does, why it exists, which files it reads and writes, which Python module does the work, and what can go wrong.
+
+"RUN" below means the run folder, for example `runs\20261216-123731_birthday-priya\`.
+
+## The whole pipeline
+
+```mermaid
+flowchart TD
+    A[brief.yaml<br/>you write it] --> B[1. Lyrics<br/>lyrics.py]
+    B --> C[2. Lyrics QA<br/>lyrics_qa.py]
+    C -->|errors: fix or override| B
+    C -->|you approve| D[3. Music generation<br/>generate.py + colab_generate.py]
+    D --> E[4. Scoring<br/>score.py + audio.py]
+    E --> F[5. Pick a take<br/>you choose, or best is auto-picked]
+    F --> G[6. Post-processing / mastering<br/>post.py]
+    G --> H[7. Preview<br/>preview.py]
+    G --> I[8. Lyric videos<br/>video.py]
+    H --> J[9. Report<br/>report.py]
+    I --> J
+    J --> K[final/ folder<br/>final.wav, final.mp3, preview.mp3, videos]
+```
+
+You can run the stages one by one (`lyrics`, `generate`, `score`, `pick`) or all together (`make`). See [03_COMMANDS.md](03_COMMANDS.md).
+
+---
+
+## Stage 0: the brief
+
+- **What it does:** describes the song. Who it is for, the occasion, the relationship, three memories, the mood, and the **preset** (a ready-made music style).
+- **Why:** the lyrics and the music style both come from it.
+- **Input:** a YAML file you write, such as `briefs\example_birthday.yaml`. YAML is a simple text format of `key: value` lines.
+- **Output:** a new run folder. The checked brief is saved as `RUN\brief.yaml`, and your original file is copied to `RUN\brief.source.yaml`.
+- **Module:** `paattu/brief.py` checks the brief (the `Brief` class). `paattu/runs.py` makes the folder (`create_run`).
+- **What can go wrong:**
+  - `invalid brief ... memories must contain exactly 3 items`: a vocal song needs exactly 3 memories.
+  - `unknown preset 'xyz'`: the preset name must be one of the files in `presets\`.
+  - `recipient_name is required for vocal songs`.
+
+All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRICS.md).
+
+## Stage 1: lyrics
+
+- **What it does:** builds a detailed instruction text (a **prompt**) from the brief and sends it to a **large language model** (LLM, a text AI such as Gemini). The LLM replies with the lyrics in Tamil script and in Tanglish. With no LLM key, or with `LYRICS_BACKEND=manual`, *you* are the messenger: you paste the prompt into any chatbot and paste the reply back.
+- **Why:** good, personal, original lyrics are the heart of a custom song.
+- **Input:** `RUN\brief.yaml`. For some presets a style sample from `templates\lyrics\*.txt` is added to the prompt (birthday, love, family, creator_intro).
+- **Output:**
+  - `prompt.txt`: the text sent to the LLM (always written).
+  - `response.txt`: the raw reply.
+  - `lyrics.ta.txt`: Tamil-script lyrics.
+  - `lyrics.tanglish.txt`: Tanglish lyrics.
+  - `lyrics.json`: the song title and the name in Tamil script, if the LLM gave them, plus which backend wrote the lyrics.
+- **Module:** `paattu/lyrics.py`. `build_prompt` makes the prompt. `generate_lyrics` calls the backend. `parse_response` reads the reply. `save_lyrics` writes the files.
+- **Backends (who writes the lyrics):** `gemini`, `groq`, `ollama` (an LLM on your own PC) and `manual`. With `auto`, the first one that is available wins. If one fails, the next is tried, and `manual` is the last resort.
+- **What can go wrong:**
+  - `could not parse lyrics response`: the reply is not in a format paattu understands. See the formats in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRICS.md).
+  - `gemini HTTP 429` or `groq HTTP 429`: the free quota is used up for now. paattu tries the next backend.
+  - Instrumental presets (`jingle`, `reel_background`) skip this stage completely.
+
+## Stage 2: lyrics QA (quality check)
+
+- **What it does:** checks the lyrics automatically **before** spending GPU time on them.
+- **Why:** generation is slow (minutes per take). A missing name in the chorus or a copied film line should be caught first.
+- **Hard errors** (they block generation unless you override):
+  - a section tag that is not allowed, such as `[verse 1]` or `[hook]`;
+  - lines before the first section tag;
+  - no `[chorus]` at all;
+  - the name appears fewer than 2 times in a `[chorus]`;
+  - a banned phrase (from `data\banned_phrases.txt`, for example famous film hooks);
+  - more than 15 % English words in the Tamil-script lyrics;
+  - a script that is needed for the brief's `language` is empty, or the Tamil file has no Tamil letters.
+- **Warnings** (shown, but they don't block): the sections differ from the preset, uneven syllable counts in a section, the Tamil and Tanglish versions don't line up, some English words present.
+- **Input:** `lyrics.ta.txt`, `lyrics.tanglish.txt`, `brief.yaml`, `lyrics.json`.
+- **Output:** `qa.json` (errors, warnings, syllable counts).
+- **Module:** `paattu/lyrics_qa.py` (`run_qa`, `qa_run`) with helpers from `paattu/tamil.py`.
+- **The approval prompt:** after QA you see `Approve lyrics? [y]es / [r]e-check after editing / [q]uit`. You can edit the lyrics files in Notepad, then press `r` to check again. If QA has errors, `y` means "yes, anyway". That choice is saved in `run.json` as `"qa_override": true`, and `report.md` says "QA overridden by user".
+- **What can go wrong:** a false "name missing" error when the Tamil spelling differs from what QA expects. Add `tamil_name` to the brief. See [08_TROUBLESHOOTING.md](08_TROUBLESHOOTING.md).
+
+## Stage 3: music generation
+
+- **What it does:** turns the lyrics and the style into audio with **ACE-Step 1.5**, an open AI music model. It makes N **takes**: versions of the same song, each with a different **seed** (the random starting number). With `language: both`, the takes take turns: take 1 sings the Tamil script, take 2 the Tanglish, take 3 Tamil, and so on. The scorer then shows which script the model pronounces better.
+- **Why several takes:** AI music is random. One take may mumble, another may be clear. Making 2 to 4 and picking the best is cheaper than fixing a bad one.
+- **Input:** the lyrics files and `brief.yaml`.
+- **Output:**
+  - `job.json`: every setting for every take (lyrics sent, seed, model, BPM, duration). It is written **before** generation, so the run can be repeated exactly.
+  - `takes\take_01.wav`, `takes\take_02.wav`, ...: the raw takes, 48 kHz, 16-bit, stereo.
+  - `takes\meta.json`: per take: time taken, VRAM peak, any memory fallbacks.
+  - `local_generate.log`: the full log from ACE-Step (local backend only).
+- **What is sent to the model:**
+  - A **caption**: the preset's style tags + the mood + "clear female tamil vocals, tamil lyrics". In your real run: `tamil pop, birthday celebration, upbeat, acoustic guitar, tabla, claps, bright, joyful, catchy chorus, happy, clear female tamil vocals, tamil lyrics`.
+  - The lyrics, with tags rewritten for ACE-Step (`[verse]` becomes `[Verse]`, `[inst]` becomes `[Instrumental]`). If the preset starts with an intro and the lyrics don't, an empty `[Intro]` is added.
+  - BPM (beats per minute), duration (15, 60 or 180 seconds), 8 inference steps, and the seed.
+- **Module:** `paattu/generate.py` (`build_job`, `get_backend`, `run_generation` and the backend classes). For the local and Colab backends, the actual ACE-Step work is done by `notebooks/colab_generate.py`.
+- **Backends:** `local` (your GPU, the default), `hf_space` (a free online demo), `colab` (Google's free cloud GPU). Compared in [04_SETUP_AND_CONFIG.md](04_SETUP_AND_CONFIG.md).
+- **What can go wrong:**
+  - **CUDA out of memory** on the 4 GB card. The generator then tries, in order: fewer steps (8 → 4), a shorter take (×0.75), more offloading to the CPU, a smaller model. A take that still fails is skipped and the others carry on.
+  - Silent takes (NaN): fixed by using bfloat16 on older GPUs. See [08_TROUBLESHOOTING.md](08_TROUBLESHOOTING.md).
+  - HF Space quota used up, or Colab disconnects.
+
+## Stage 4: scoring
+
+- **What it does:** gives each take a score from 0 to 100 and sorts the takes best first.
+  1. **whisper** (a speech-recognition model) writes down what it hears in Tamil. paattu then counts what share of the lyric words it found. This share is called **recall**.
+  2. It checks whether the **name** was heard.
+  3. It measures **loudness** (LUFS), **clipping** (distortion from being too loud), **silent gaps** inside the song, and **duration**.
+- **Why:** listening to 4 takes of 60 seconds again and again is slow. The score puts the most promising take first. You still make the final choice by ear.
+- **Input:** `takes\take_XX.wav`, `lyrics.ta.txt`, `brief.yaml`, `job.json`.
+- **Output:** `transcripts\take_XX.json` (what whisper heard, word by word, with times), `scores.csv`, `scores.json`, `report.md` (pre-master version).
+- **Module:** `paattu/score.py` (whisper and the maths), `paattu/audio.py` (loudness, peak, silence through ffmpeg).
+- **What can go wrong:** low recall even when the singing sounds fine. Whisper is not perfect on sung Tamil. Details and fixes are in [06_QUALITY_SCORING.md](06_QUALITY_SCORING.md).
+
+## Stage 5: pick
+
+- **What it does:** you choose one take. `make` and `resume` show the top 3 and suggest the best. With `--yes`, the best is picked automatically. With the `pick` command you give the number yourself.
+- **Why:** the score is a guide. Your ears decide.
+- **Output:** `run.json` gets `"picked": 2` (for example).
+
+## Stage 6: post-processing (mastering)
+
+- **What it does:** makes the picked take ready to deliver. "Mastering" is the last polishing step of a song.
+  1. Cuts silence from the start and the end.
+  2. Adds a very short fade-in (0.03 s) and a fade-out (up to 2 s).
+  3. Sets the loudness to **-14 LUFS** with a true peak of at most **-1.5 dBTP**, in two passes with ffmpeg's `loudnorm` filter. -14 LUFS is the level YouTube and Spotify play songs at.
+  4. Writes `final.wav` (48 kHz, 24-bit) and `final.mp3` (320 kbps) with tags (title, artist, a comment with the seed and run name).
+  5. Optional (`--stems`): uses **demucs** to split the take into vocals and music. It writes `instrumental.wav` (and `.mp3`), and with `--vocal-gain` it can make the voice louder or quieter.
+- **Input:** `takes\take_XX.wav`.
+- **Output:** `final\final.wav`, `final\final.mp3`, and with `--stems` also `final\instrumental.*` and `final\stem_vocals.wav` / `stem_no_vocals.wav`.
+- **Module:** `paattu/post.py` (`master`, `normalize`, `split_stems`, `rebalance`).
+- **What can go wrong:** ffmpeg is missing from PATH (`ffmpeg failed` errors), or demucs is not installed (then stems are skipped with a yellow message).
+
+## Stage 7: preview
+
+- **What it does:** cuts a 20-second sample from about a quarter of the way into the song. It adds a beep (or your own voice tag, if `templates\voice_tag.wav` exists) every 6 seconds and saves it as a low-quality 96 kbps MP3.
+- **Why:** you can send it to the customer before payment without giving away the full song.
+- **Output:** `final\preview.mp3`.
+- **Module:** `paattu/preview.py` (`make_preview`).
+
+## Stage 8: lyric videos
+
+- **What it does:** makes two MP4 videos with the lyrics shown in time with the singing: 1080×1920 (tall) and 1920×1080 (wide). The Tamil line is shown large, with the Tanglish line under it. The background is a plain dark purple, or your picture with `--background`.
+- **How the timing works:** whisper's word times from stage 4 are matched to the lyric lines with fuzzy matching (text that is "close enough"). Lines that can't be matched are spread evenly in the gaps.
+- **Output:** `final\video_9x16.mp4`, `final\video_16x9.mp4`, the subtitle files `final\lyrics_9x16.ass` and `final\lyrics_16x9.ass`, and `lyric_timing.json` (when each line appears).
+- **Module:** `paattu/video.py` (`render_videos`). The Noto Sans Tamil font is downloaded to `assets\fonts\` the first time.
+- **What can go wrong:** text shows as boxes (font download failed). If the video fails, the song is still finished: you get a yellow `video skipped: ...` line. Use `--no-video` to skip videos on purpose.
+
+## Stage 9: report
+
+- **What it does:** writes `report.md`: the brief summary, the backend and seed, generation times, the ranked takes table, and (after pick) the quality bar of the final master with an **Overall: PASS** or **FAIL**.
+- **Module:** `paattu/report.py` (`write_report`, `quality_bar`, `verdict`).
+- It is written twice: once after scoring ("pre-master" status) and again after pick (final verdict).
+
+---
+
+## The run folder lifecycle and resume
+
+Every run folder has a `run.json` file that records which stages are done, with a time stamp. The stages, in order, are:
+
+`lyrics` → `approved` → `generate` → `score` → `pick`
+
+`resume` looks at what is done and runs only the rest. It also **infers** stages from files, so older runs without `run.json` work too:
+
+| stage counts as done if... |
+|---|
+| `lyrics`: a lyrics file has text (or the preset is instrumental) |
+| `approved`: marked in `run.json` (always true for instrumentals) |
+| `generate`: there are at least as many `takes\take_*.wav` files as takes in `job.json` |
+| `score`: `scores.json` exists |
+| `pick`: `final\final.wav` exists |
+
+When an earlier stage is redone, every later stage is forgotten. For example, new lyrics clear `approved`, `generate`, `score` and `pick` from `run.json`.
+
+```mermaid
+flowchart TD
+    S([make BRIEF or lyrics BRIEF]) --> C[create run folder<br/>brief.yaml, brief.source.yaml]
+    C --> L{lyrics done?}
+    L -- no --> LY[write lyrics<br/>parse response.txt if it has text,<br/>else ask the LLM / manual paste]
+    LY --> M1[mark 'lyrics']
+    L -- yes --> AP
+    M1 --> AP{QA + approval}
+    AP -- q quit / Ctrl+C / crash --> STOP([prints: python -m paattu resume RUN])
+    AP -- QA errors and --yes without --override-qa --> STOP
+    AP -- y --> M2[mark 'approved'<br/>qa_override saved]
+    M2 --> G{backend}
+    G -- colab --> EXP[write job.json, exit] --> COL([run notebook in Colab]) --> IMP[resume RUN --import takes.zip]
+    IMP --> M3
+    G -- local / hf_space --> GEN[generate takes] --> M3[mark 'generate']
+    GEN -- error --> STOP
+    M3 --> SC[score] --> M4[mark 'score']
+    M4 --> PK[pick + master + preview + video] --> M5[mark 'pick', save 'picked']
+    M5 --> DONE([final/ ready, report.md says PASS or FAIL])
+    STOP -.-> R([python -m paattu resume RUN<br/>skips done stages])
+    R --> L
+```
+
+Your real run `20261216-123731_birthday-priya` is at stage `score`. Its `run.json`:
+
+```json
+{
+  "stages": {
+    "approved": "2026-12-16T15:42:26",
+    "generate": "2026-12-16T16:07:45",
+    "score": "2026-12-16T16:12:04"
+  },
+  "qa_override": false
+}
+```
+
+(`lyrics` is not listed because those lyrics were written by an older version. It still counts as done, because `lyrics.ta.txt` has text.) The next step for this run is `pick`:
+
+```powershell
+python -m paattu resume 123731
+```
