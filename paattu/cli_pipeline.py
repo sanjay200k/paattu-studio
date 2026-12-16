@@ -12,11 +12,6 @@ from .cli import _fail, app, console
 from .runs import Run, create_run, open_run
 
 
-def _todo(name: str) -> None:
-    console.print(f"[yellow]{name}: not implemented yet[/]")
-    raise typer.Exit(2)
-
-
 def _open_in_editor(path: Path) -> None:
     try:
         if sys.platform == "win32":
@@ -312,9 +307,49 @@ def pick(
 
 
 @app.command()
-def make(brief: Path) -> None:
-    """Full pipeline end to end."""
-    _todo("make")
+def make(
+    brief: Path = typer.Argument(..., help="Brief YAML file"),
+    takes: int = typer.Option(4, min=1, max=8),
+    backend: str = typer.Option("auto", help="Music backend: auto|hf_space|local|colab"),
+    lyrics_backend: str = typer.Option("auto", help="auto|gemini|groq|ollama|manual"),
+    seed: int = typer.Option(None),
+    video: bool = typer.Option(True, "--video/--no-video"),
+    stems: bool = typer.Option(False),
+    background: Path = typer.Option(None),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Skip the approval pauses (auto-pick the best take)"),
+) -> None:
+    """Full pipeline: lyrics -> approval -> generate -> score -> top 3 -> pick -> outputs."""
+    from .lyrics_qa import qa_run  # noqa: PLC0415
+
+    run = do_lyrics(brief, lyrics_backend, open_editor=not yes)
+    b = run.brief()
+    if not b.instrumental:
+        while True:
+            console.rule("Lyrics (Tamil)")
+            console.print(run.lyrics_ta.read_text(encoding="utf-8"))
+            if yes:
+                break
+            ans = typer.prompt("Approve lyrics? [y]es / [r]e-check after editing / [q]uit", default="y").lower()
+            if ans.startswith("q"):
+                console.print(f"Stopped. Resume later with: python -m paattu generate {run.name}")
+                raise typer.Exit(0)
+            if ans.startswith("r"):
+                print_qa(qa_run(run, b))
+                continue
+            break
+    if backend == "colab":
+        do_generate(run.path, takes, "colab", seed)  # exits after exporting
+    do_generate(run.path, takes, backend, seed)
+    _, rows = do_score(run.path)
+    console.rule("Top 3")
+    print_scores(rows, b.instrumental, top=3)
+    best = int(rows[0]["take"].split("_")[-1])
+    if yes:
+        take_n = best
+    else:
+        take_n = typer.prompt("Pick take number", default=best, type=int)
+    do_pick(run.path, take_n, video, stems, 0.0, background)
+    console.print(f"\n[bold green]Done.[/] Outputs in [cyan]{run.final_dir}[/]")
 
 
 @app.command("space-info")
