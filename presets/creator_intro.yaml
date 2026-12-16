@@ -1,0 +1,10 @@
+description: Short catchy intro for YouTube / Instagram creators
+style_tags: "tamil pop jingle, catchy hook, energetic, synth, punchy drums, bright, short intro"
+bpm: 120
+structure: [hook]
+default_length: intro
+instrumental: false
+structures:
+  intro: [hook]
+  short: [hook, verse, hook]
+  full: [hook, verse, hook, verse, hook]

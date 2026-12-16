@@ -1,0 +1,12 @@
+# One phrase per line (Tamil script or Tanglish). Case-insensitive substring match.
+# Add famous film-song hooks/opening lines here so lyrics never copy them.
+why this kolaveri
+rowdy baby
+vaathi coming
+arabic kuthu
+enjoy enjaami
+kannaana kanne
+munbe vaa
+vaseegara
+nenjukkul peidhidum
+appadi podu
