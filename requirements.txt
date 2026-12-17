@@ -13,3 +13,6 @@ numpy==2.4.6
 faster-whisper==1.2.1
 nbformat==5.11.1
 pytest==9.2.0
+# Docs PDF build (python scripts\build_docs_pdf.py; also needs Microsoft Edge or Chrome)
+websocket-client==1.9.2
+pypdf==7.4.1

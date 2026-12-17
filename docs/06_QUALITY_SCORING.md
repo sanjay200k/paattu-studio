@@ -43,7 +43,7 @@ Singers and whisper often swap letters that sound alike. paattu therefore measur
 | ண (retroflex n), ந (dental n) | ன | கண்ணே ≈ கன்னெ |
 | ற (trilled r) | ர | நூறு ≈ நூரு |
 | long vowels ஆ ஈ ஊ ஏ ஓ | short அ இ உ எ ஒ | ஊர் ≈ உர் |
-| long vowel signs ா ீ ூ ே ோ | ா dropped, ீ→ி, ூ→ு, ே→ெ, ோ→ொ | பாட்டு ≈ பட்டு |
+| long vowel signs ◌ா ◌ீ ◌ூ ◌ே ◌ோ | ◌ா dropped, ◌ீ → ◌ி, ◌ூ → ◌ு, ◌ே → ◌ெ, ◌ோ → ◌ொ | பாட்டு ≈ பட்டு |
 
 A word counts as heard leniently if it matches strictly **or** after folding, so lenient is never lower than strict. **Ranking uses lenient** (it is the `recall` part of the take score). The report shows both, and when strict is below 70 % but lenient is not, it adds "Would pass with lenient matching": the misses are then mostly sound-alike letters, so listen before you throw the take away. In Tanglish-only runs strict and lenient are equal (the phonetic keys already fold these sounds).
 

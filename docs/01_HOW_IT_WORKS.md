@@ -180,7 +180,7 @@ flowchart TD
     L -- yes --> AP
     M1 --> AP{QA + approval}
     AP -- q quit / Ctrl+C / crash --> STOP([prints: python -m paattu resume RUN])
-    AP -- QA errors and --yes without --override-qa --> STOP
+    AP -->|"QA errors and --yes without --override-qa"| STOP
     AP -- y --> M2[mark 'approved'<br/>qa_override saved]
     M2 --> G{backend}
     G -- colab --> EXP[write job.json, exit] --> COL([run notebook in Colab]) --> IMP[resume RUN --import takes.zip]

@@ -138,11 +138,11 @@ All presets are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYR
 python -m paattu new-brief
 ```
 
-**Example session:**
+**Example session (real output, 17 Dec 2026):**
 
 ```
 Presets: birthday, creator_intro, family, folk_fusion, jingle, kuthu, lofi, love, melody, reel_background
-Preset [birthday]:
+Preset (birthday/creator_intro/family/folk_fusion/jingle/kuthu/lofi/love/melody/reel_background) [birthday]:
 Recipient name: Divya
 Name in Tamil script, e.g. பிரியா (optional, blank = auto): திவ்யா
 Pronunciation hint [Divya]: DIV-yaa
@@ -152,22 +152,26 @@ Memory 1: childhood cycle rides in Madurai
 Memory 2: her first salary treat
 Memory 3: late night terrace chats
 Mood [happy]:
-Language (tamil/tanglish/both) [both]:
+Language (tamil/tanglish/both) [tamil]: maybe
+'maybe' is not valid. Choose one of: tamil, tanglish, both
+Language (tamil/tanglish/both) [tamil]:
 Vocal (male/female) [female]:
 Length (intro/short/full) [short]:
-BPM override (blank = preset):
+BPM override (40-220, blank = preset):
 Saved F:\AI automation\paattu-studio\Main_content\briefs\birthday-divya.yaml
+Next: python -m paattu make "F:\AI automation\paattu-studio\Main_content\briefs\birthday-divya.yaml" --takes 2
 ```
 
-Press **Enter** to accept the value in `[brackets]`. For an instrumental preset it asks only for title, use and mood.
+Press **Enter** to accept the value in `[brackets]`. The default language is `tamil`. For an instrumental preset it asks only for title, use, mood, length and BPM. The file name is `<preset>-<name>.yaml`. A brief with the same name is overwritten.
 
 **Common problems:**
 
 | you see | fix |
 |---|---|
-| `Unknown preset. Choose from [...]` | Type one of the listed names exactly. |
-| `ERROR: 1 validation error for Brief ... language` | Type exactly `tamil`, `tanglish` or `both`. Run `new-brief` again. |
-| A crash with `ValueError: invalid literal for int()` at the BPM question | Type a number, or leave it blank. |
+| `'xyz' is not valid. Choose one of: ...` | Type one of the listed words. It asks again. |
+| `Enter a number from 40 to 220 or leave it blank.` | At the BPM question, type a number or press Enter. |
+| `This can't be empty.` | The name, title and the three memories are required. |
+| `That brief is not valid: ... Let's go through the questions again.` | The answers together broke a rule of the brief. Read the message and answer again. |
 
 Tip: don't put real singer, composer or film names in memories or moods. See [10_LICENSING_AND_RULES.md](10_LICENSING_AND_RULES.md).
 
@@ -373,6 +377,8 @@ python -m paattu listen 123731 --take 2
 ...table with a "you" column...
 Next: python -m paattu pick 123731 1
 ```
+
+At the `clarity 1-5:` and `overall 1-5:` prompts, type **only a number** from 1 to 5, or press Enter to skip. Anything else (for example a `python -m paattu ...` command pasted by mistake) is not run. paattu only says `type a number from 1 to 5, or press Enter to skip` and asks again. Press Enter to skip, or Ctrl+C to stop (ratings already given are kept). Then type your command at the normal `PS ...>` prompt.
 
 ---
 

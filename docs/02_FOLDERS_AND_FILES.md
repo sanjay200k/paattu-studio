@@ -66,7 +66,9 @@ Main_content\
 │
 ├── scripts\
 │   ├── build_colab_notebook.py  rebuilds acestep_colab.ipynb from colab_generate.py
-│   └── gen_command_docs.py      rewrites the option reference in docs\03_COMMANDS.md from --help
+│   ├── gen_command_docs.py      rewrites the option reference in docs\03_COMMANDS.md from --help
+│   ├── build_docs_pdf.py        builds docs\paattu-studio-guide.pdf and .html from docs 00-11
+│   └── vendor\mermaid.min.js    draws the diagrams for build_docs_pdf.py (MIT, offline copy)
 │
 ├── presets\                     music styles, one YAML file each (see 05_BRIEFS_PRESETS_LYRICS.md)
 │   ├── birthday.yaml  creator_intro.yaml  family.yaml  folk_fusion.yaml  jingle.yaml
@@ -92,7 +94,10 @@ Main_content\
 │
 ├── runs\                        one folder per song. Not committed (only .gitkeep).
 ├── tests\                       pytest tests (see 07_CODE_GUIDE.md)
-└── docs\                        these documents
+└── docs\                        these documents (00 to 11, Markdown)
+    ├── README.md                what is in docs\ and how to rebuild the PDF
+    ├── paattu-studio-guide.pdf  the complete guide in one PDF. Built; don't edit by hand.
+    └── paattu-studio-guide.html the same guide as one web page. Built; don't edit by hand.
 ```
 
 ---
