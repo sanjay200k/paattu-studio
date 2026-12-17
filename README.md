@@ -1,82 +1,58 @@
-# Tamil Song Studio - Base Toolkit v0.1
+# paattu-studio
 
-Free-tools base for the personalized Tamil song business.
-Tracks orders and outreach, writes lyric drafts and AI prompts, makes watermarked previews and final files, prints WhatsApp messages.
-
-## Setup (one time)
-
-1. Install Python 3.10+.
-2. Install ffmpeg:
-   - Windows: `winget install ffmpeg`
-   - Mac: `brew install ffmpeg`
-   - Linux: `sudo apt install ffmpeg`
-3. Optional (only for auto-generation mode): `pip install -r requirements.txt`
-4. Open `studio/config.py` and check prices, target and dates.
-
-Run everything from this folder:
+A Python pipeline that turns a short **brief** into a finished **Tamil song or instrumental**. It uses only free tools whose licences allow selling the result.
 
 ```
-python -m studio help
+brief.yaml ─► lyrics (LLM or manual paste) ─► lyrics QA ─► ACE-Step 1.5 (N takes) ─► whisper + loudness scoring
+          ─► pick best ─► master (-14 LUFS) ─► final.wav / final.mp3 ─► watermarked preview ─► lyric videos ─► report.md
 ```
 
-## Daily flow for one order
+**Full documentation: [docs/00_START_HERE.md](docs/00_START_HERE.md)**
 
-```
-python -m studio new-order            # asks questions, creates order + folder, prints advance message
-python -m studio pay 20261216-01 400  # record advance
-python -m studio lyrics 20261216-01   # lyrics_draft.txt + ai_prompt.txt
-#   paste ai_prompt.txt into a free chatbot, fix the Tamil, save as lyrics.txt in the order folder
-python -m studio generate 20261216-01 # saves music_prompt.txt, tells you where to generate
-#   generate 4-6 versions in ACE-Step web demo, save best as raw.mp3 in the order folder
-python -m studio preview 20261216-01  # 20-sec watermarked preview.mp3 + message
-python -m studio pay 20261216-01 399  # record balance
-python -m studio final 20261216-01    # final.mp3 (blocked until fully paid) + delivery message
-#   make lyric video in CapCut/Canva from final.mp3, upload to Drive, send link
-```
+## Quick start (Windows, PowerShell)
 
-## Outreach + numbers
-
-```
-python -m studio outreach   # log each touch: channel, segment, stage (sent/replied/interest/sample/paid)
-python -m studio today      # night checklist numbers, ₹ collected vs ₹5,000
-python -m studio week       # Sunday review: stages by channel, avg minutes per order
-python -m studio prices     # price list message (auto launch price for first 5 paid)
-python -m studio list       # all orders
+```powershell
+cd "F:\AI automation\paattu-studio\Main_content"
+.venv\Scripts\Activate.ps1
+chcp 65001
+python -m paattu doctor
+python -m paattu server start                      # once per session: keeps ACE-Step loaded
+python -m paattu new-brief                         # answer the questions -> briefs\<name>.yaml
+python -m paattu make briefs\example_birthday.yaml --takes 2 --clarity
+python -m paattu listen <run id>                   # rate the takes 1-5 (rated takes rank first)
+python -m paattu pick <run id> <take>
+python -m paattu server stop                       # frees ~10 GB of RAM
 ```
 
-## Files
+Many songs at once: `python -m paattu batch briefs\order_*.yaml --takes 2` (all lyrics first, then unattended generation).
 
-| Path | What |
-| --- | --- |
-| `data/orders.csv` | order tracker (open in Google Sheets / Excel) |
-| `data/outreach.csv` | every outreach touch with its stage |
-| `orders/<id>_<name>_<occasion>/` | lyrics, prompts, raw.mp3, preview.mp3, final.mp3 |
-| `templates/lyrics/` | Tanglish lyric templates per occasion (edit freely) |
-| `templates/voice_tag.mp3` | optional: record yourself saying "Tamil Song Studio preview"; used as watermark instead of beep |
-| `studio/config.py` | all settings |
+The first-time install (Python 3.11, ffmpeg, the main `.venv`, the separate ACE-Step venv and the model cache on F:) is in [docs/04_SETUP_AND_CONFIG.md](docs/04_SETUP_AND_CONFIG.md).
 
-## Rules built in
+## Docs
 
-- Launch price ₹799 for Standard only until 5 orders are fully paid, then ₹999.
-- `final` refuses to run until the full price is recorded.
-- Friends/family revenue shown separately from the ₹5,000 target.
-- `today` warns when fewer than 25 messages were sent.
+| doc | contents |
+|---|---|
+| [00 Start here](docs/00_START_HERE.md) | What it is, quick start, map of the docs |
+| [01 How it works](docs/01_HOW_IT_WORKS.md) | Every pipeline stage, run folder lifecycle, resume |
+| [02 Folders and files](docs/02_FOLDERS_AND_FILES.md) | Repo tree, run folder contents, what you may edit |
+| [03 Commands](docs/03_COMMANDS.md) | Every command and flag, with examples |
+| [04 Setup and config](docs/04_SETUP_AND_CONFIG.md) | Install from zero, `.env` settings, backends compared |
+| [05 Briefs, presets, lyrics](docs/05_BRIEFS_PRESETS_LYRICS.md) | Brief fields, all presets, writing lyrics by hand |
+| [06 Quality and scoring](docs/06_QUALITY_SCORING.md) | Score, PASS/FAIL bar, reading reports, fixing failures |
+| [07 Code guide](docs/07_CODE_GUIDE.md) | Modules, the ACE-Step subprocess, tests, recipes |
+| [08 Troubleshooting](docs/08_TROUBLESHOOTING.md) | Known errors: symptom → cause → fix |
+| [09 Glossary](docs/09_GLOSSARY.md) | Every technical term in plain English |
+| [10 Licensing and rules](docs/10_LICENSING_AND_RULES.md) | What you may sell, what not to use, what to tell customers |
+| [11 Roadmap](docs/11_ROADMAP.md) | What is built, what was fixed in v0.2, what is next |
 
-## Music generator modes (`config.GENERATOR`)
+## Licensing in one paragraph
 
-- `manual` (default): you generate in the ACE-Step web demo. Safe, always works.
-- `ace_space`: calls the Hugging Face Space through `gradio_client`. Run `python -m studio space-info`,
-  copy the right `api_name` into `config.ACE_API_NAME`, and adjust the arguments in `generator.py`.
-  Free Spaces queue and change their API, so keep manual as fallback.
-- Check `ACE_SPACE_ID` matches the real Space on Hugging Face before using either mode.
+Music comes only from **ACE-Step 1.5 (MIT)**. Don't use Suno free-tier output or Meta MusicGen weights (both non-commercial). No film tunes, no imitation of real singers, and no real singer, composer or film names in briefs. Details: [docs/10_LICENSING_AND_RULES.md](docs/10_LICENSING_AND_RULES.md).
 
-Never sell songs from a plan that forbids commercial use (e.g. Suno free).
+## Tests
 
-## Upgrade ideas (later)
+```powershell
+python -m pytest
+```
 
-- Google Sheets sync instead of CSV
-- Auto lyrics via free LLM API
-- Lyric video auto-render with ffmpeg subtitles
-- WhatsApp Business API messages
-- Razorpay payment links
-- Fine-tuned Tamil model
+No GPU or network is needed.

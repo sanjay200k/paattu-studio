@@ -1,0 +1,59 @@
+# Roadmap
+
+## Built: v0.1 (branch `rebuild-v0.1`, December 2026)
+
+Everything below exists in the code (167 tests at v0.1; 237 at v0.2).
+
+| area | what works |
+|---|---|
+| Briefs | YAML briefs checked by pydantic, `tamil_name`, interactive `new-brief`. |
+| Presets | 10 presets (8 vocal, 2 instrumental), structures per length (15 s / 60 s / 3 min). |
+| Lyrics | Gemini, Groq and Ollama backends, plus manual paste. Three reply formats. Tamil + Tanglish. Style samples for 4 presets. |
+| Lyrics QA | Section tags, name in the chorus (with Tamil transliteration guesses), banned phrases, English ratio, syllable balance, Tamil/Tanglish match. Approval loop with yes-anyway / re-check / quit. |
+| Generation | ACE-Step 1.5 through three backends: `local` (separate venv, tuned for 4 GB VRAM with an OOM fallback ladder and a bf16 fix), `hf_space`, `colab` (notebook + validated `takes.zip` import). Reproducible `job.json`. |
+| Scoring | faster-whisper recall, name check, LUFS, true peak, clipping, inner silence, duration. Weighted 0–100 ranking. |
+| Post | Silence trim, fades, two-pass loudnorm to -14 LUFS / -1.5 dBTP, 24-bit WAV + 320k MP3 with tags. Optional demucs stems. |
+| Preview | 20 s, 96k MP3, beep or voice-tag watermark. |
+| Video | 9:16 and 16:9 lyric videos with whisper-timed Tamil + Tanglish subtitles. |
+| Report | `report.md` with a PASS/FAIL quality bar. `runs` and `report` commands. |
+| Resume | `run.json` stage tracking, stage inference from files, `resume` from any stage. |
+| Tools | `doctor`, `local-test`, `space-info`. |
+
+## Next
+
+These are planned but **not built** yet.
+
+| order | item | what it is | why in this order |
+|---|---|---|---|
+| 1 | **Gradio UI (v0.2)** | A web page on your PC: brief form, lyrics editor with live QA, a player for each take with its scores, one-click pick and download. | Today's main pain is speed of *your* work: typing commands, opening files, listening to takes one by one. A UI helps every song, needs no new AI, and is low risk. |
+| 2 | **Better Tamil pronunciation (v0.3)**: LoRA fine-tune of ACE-Step 1.5 on Tamil, plus a Tamil G2P pass | Train a small LoRA add-on on licensed or self-recorded Tamil singing (kuthu, gaana, folk, devotional). G2P would rewrite lyrics into a spelling the model pronounces better. | Recall is the check that fails most (your real run: 59 % and 33 %). It is the biggest quality gain, but it needs training data with clear rights and a bigger GPU (Colab or rented), so it comes after the UI. |
+| 3 | **Batch briefs from CSV** | One spreadsheet row per order → brief files → `batch`. (`batch` itself exists since v0.2.) | Useful once orders grow. |
+| 4 | **Multi-voice duets** | Male + female parts in one song. | Depends on what ACE-Step can do reliably. Needs prompt and lyrics-format work. |
+| idea | **Suno import** | Import audio from a **paid** Suno plan as takes, then score/master/video with paattu. | Only an idea. Suno free-tier audio can't be sold (see [10_LICENSING_AND_RULES.md](10_LICENSING_AND_RULES.md)), so it would need a clear check of plan terms. Today the generic `--import` already accepts a zip of audio files, after a `job.json` is written with `--backend colab`. |
+
+## Fixed in v0.2 (December 2026)
+
+The 12 known issues listed in v0.1 are fixed, each with a test:
+
+| # | was | now |
+|---|---|---|
+| 1 | Old whisper transcripts reused after regenerating. | Transcripts are cached by the **sha1 of the wav** (`transcripts\<hash>_<whisper size>.json`); `lyric_timing.json` stores the take's hash too. A new take never reuses old text or timing. |
+| 2 | Tanglish-only lyrics scored 0 %; no subtitles. | Tanglish is compared with the transcript **romanised** (both as phonetic keys); videos align Tanglish lines the same way. |
+| 3 | "Next:" hints had unquoted paths. | Hints use the short run id (`python -m paattu score 123731`); any path printed is quoted. |
+| 4 | Regenerating deleted old takes silently. | Old takes, transcripts, scores and `final\` move to `RUN\archive\<time>\` (the path is printed). `--replace` deletes instead. |
+| 5 | HF Space: one failed take stopped the batch. | Finished takes are kept, failures are recorded in `takes\meta.json`, and `resume` makes **only the missing takes** (same seeds), on every backend. |
+| 6 | `new-brief` crashed on bad answers. | It asks again until the answer is valid. |
+| 7 | `requirements-gpu.txt` comments were wrong. | Only `demucs` goes in `.venv`; torch and ACE-Step stay in `acestep-venv`. |
+| 8 | Settings missing from `.env.example`. | `WHISPER_DEVICE`, `PAATTU_DTYPE`, `ARTIST_NAME`, `PAATTU_DOWNLOADS` added with comments. |
+| 9 | Colab notebook fetched only `rebuild-v0.1`. | It tries `main`, then `rebuild-v0.1`, then its embedded copy (one constant: `GITHUB_BRANCHES`). |
+| 10 | Dead code in `Preset.structure_for`. | Removed. |
+| 11 | PASS/FAIL read from `report.md` text. | The verdict is stored in `run.json["verdict"]` (and per take in `scores.json`); `runs`, `report` and `pick` read it. |
+| 12 | Manual-mode message said "no LLM key found" wrongly. | It says "Manual lyrics mode (LYRICS_BACKEND=manual)" when keys exist. |
+
+Also new in v0.2:
+
+- **Tamil quality:** `language: tamil` is the default; short songs get a 1 verse + 1 chorus + short outro prompt with 6–9 syllable lines, and QA warns about extra sections and lines over 10 syllables. `--bpm` and `--clarity` on `generate`/`make`/`resume`/`batch`.
+- **Fairer scoring:** strict and **lenient** recall (sound-alike Tamil letters folded, see [06_QUALITY_SCORING.md](06_QUALITY_SCORING.md)). The bar uses strict; ranking uses lenient; the report says when lenient would pass.
+- **Your ears count:** `listen` plays the top takes and stores your 1–5 ratings; rated takes rank first.
+- **Previews start at the first chorus** (whisper word times), with the old 25 % rule as fallback. (This was roadmap item 3.)
+- **Speed:** `server start|stop|status` keeps ACE-Step loaded between jobs; `batch` does lyrics for many briefs first, then generates them unattended; an ETA from your own past timings is printed before each local generation. (`batch` covers most of roadmap item 4; CSV input is still open.)

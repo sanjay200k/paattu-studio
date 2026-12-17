@@ -1,0 +1,14 @@
+recipient_name: Karthik
+tamil_name: "கார்த்திக்"   # name in Tamil script (optional, used by lyrics QA)
+pronunciation: "KAAR-thik"
+occasion: 3rd wedding anniversary
+relationship: husband
+memories:
+  - "first meet at Marina beach sunset"
+  - "rain day auto ride with one umbrella"
+  - "his terrible filter coffee every Sunday morning"
+mood: romantic
+preset: love
+language: tamil
+length: full
+vocal: male

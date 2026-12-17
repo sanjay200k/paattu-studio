@@ -1,0 +1,6 @@
+description: Brand / shop jingle (instrumental by default)
+style_tags: "instrumental jingle, tamil, cheerful, nadaswaram lead, claps, bright, commercial, memorable motif, no vocals"
+bpm: 116
+structure: [intro, inst, outro]
+default_length: intro
+instrumental: true

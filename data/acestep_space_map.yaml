@@ -1,0 +1,34 @@
+# Mapping of paattu job fields -> ACE-Step Space /generation_wrapper argument names.
+# Verified against ACE-Step/Ace-Step-v1.5 on 2026-12-16 (run `python -m paattu space-info`
+# and update this file if the Space changes). Unlisted arguments keep the Space defaults.
+api_name: /generation_wrapper
+fixed:
+  selected_model: acestep-v15-xl-turbo  # the only model the official Space serves (Dec 2026)
+  generation_mode: custom
+  param_16: 1          # batch size: one take per call, so each take has a known seed
+  param_12: false      # random seed off
+  param_23: text2music # task type
+  param_30: flac       # audio format returned
+  # required by the Space even for text2music (unused there):
+  simple_query_input: ""
+  param_14: null       # reference audio
+  param_17: null       # source audio (cover/repaint)
+  param_18: ""         # audio codes
+  param_47: vocals     # track name (lego/extract tasks only)
+args:
+  caption: param_4
+  lyrics: param_5
+  bpm: param_6
+  keyscale: param_7
+  timesignature: param_8
+  vocal_language: param_9
+  inference_steps: param_10
+  guidance_scale: param_11
+  seed: param_13       # string
+  duration: param_15
+  shift: param_27
+  thinking: param_32
+# index of the first audio output and of the seed text in the returned tuple
+returns:
+  audio: 0
+  seed: 11

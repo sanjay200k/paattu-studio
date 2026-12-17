@@ -1,3 +1,15 @@
-# Core (pure Python, no paid services)
-# Audio uses ffmpeg (install separately, no Python package needed)
-gradio_client>=1.0   # optional: call ACE-Step Hugging Face Space for free
+# Core pipeline (CPU-only). Python 3.11. ffmpeg must be on PATH (not a pip package).
+typer==0.29.3
+rich==15.0.0
+pydantic==2.14.4
+PyYAML==6.0.5
+python-dotenv==1.2.4
+httpx==0.29.0
+gradio_client==2.7.2
+RapidFuzz==3.14.7
+pyloudnorm==0.2.0
+soundfile==0.14.0
+numpy==2.4.6
+faster-whisper==1.2.1
+nbformat==5.11.1
+pytest==9.2.0

@@ -1,0 +1,14 @@
+# Latin-script words that do NOT count as English in Tanglish lyrics QA.
+# Tanglish words commonly written in Latin letters + accepted loanwords.
+happy
+birthday
+love
+la
+da
+di
+ma
+pa
+ok
+super
+sema
+mass

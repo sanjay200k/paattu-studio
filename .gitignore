@@ -1,7 +1,17 @@
 __pycache__/
 *.pyc
 .venv/
-# customer data stays local, never pushed
-data/*.csv
-orders/*/
+.env
+.idea/
+.pytest_cache/
+runs/*
+!runs/.gitkeep
+assets/fonts/*.ttf
+templates/voice_tag.wav
 templates/voice_tag.mp3
+.mcp.json
+model_cache/
+acestep-venv/
+ACE-Step-1.5/
+tools/
+.cache/

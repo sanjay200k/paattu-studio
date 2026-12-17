@@ -1,0 +1,14 @@
+recipient_name: Chennai Kitchen
+tamil_name: "சென்னை கிச்சன்"   # name in Tamil script (optional, used by lyrics QA)
+pronunciation: "CHEN-nai KIT-chen"
+occasion: YouTube channel intro
+relationship: channel name
+memories:
+  - "home style Tamil recipes"
+  - "amma's secret masala"
+  - "cook along every Sunday"
+mood: energetic
+preset: creator_intro
+language: tamil
+length: intro
+vocal: female
