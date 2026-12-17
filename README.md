@@ -43,7 +43,9 @@ The first-time install (Python 3.11, ffmpeg, the main `.venv`, the separate ACE-
 | [08 Troubleshooting](docs/08_TROUBLESHOOTING.md) | Known errors: symptom → cause → fix |
 | [09 Glossary](docs/09_GLOSSARY.md) | Every technical term in plain English |
 | [10 Licensing and rules](docs/10_LICENSING_AND_RULES.md) | What you may sell, what not to use, what to tell customers |
-| [11 Roadmap](docs/11_ROADMAP.md) | What is built, what was fixed in v0.2, what is next |
+| [11 Roadmap](docs/11_ROADMAP.md) | What is built, known issues, what is not verified, what is next |
+
+**All docs in one file:** [docs/paattu-studio-guide.pdf](docs/paattu-studio-guide.pdf) (A4, with contents, diagrams and every `--help`), or [docs/paattu-studio-guide.html](docs/paattu-studio-guide.html) for the browser. Rebuild both after a docs change with `python scripts\build_docs_pdf.py`.
 
 ## Licensing in one paragraph
 

@@ -19,11 +19,12 @@ Half of all problems show up there as `MISSING`.
 **Symptom**
 
 ```
+PS C:\Users\sanja> python -m paattu doctor
 C:\...\python.exe: No module named paattu
 ```
 
 **Cause:** one of these:
-- PowerShell is in the wrong folder. `python -m paattu` only works from the folder that **contains** the `paattu\` folder, which is `Main_content`. It does not work from `F:\AI automation\paattu-studio` or from inside `Main_content\paattu`.
+- PowerShell is in the wrong folder. A new PowerShell window starts in `C:\Users\<you>`, and from there Python cannot find paattu. You must `cd` to the project folder first, in every new window. `python -m paattu` only works from the folder that **contains** the `paattu\` folder, which is `Main_content`. It does not work from `F:\AI automation\paattu-studio` or from inside `Main_content\paattu`.
 - The wrong Python is running: the system Python, the ACE-Step venv, or PyCharm with a different interpreter.
 
 **Fix**
@@ -253,6 +254,84 @@ Generation produced NaN or Inf latents ... float16
 ```
 
 This is float16 overflow on GPUs older than RTX 30xx. Keep the default (`PAATTU_DTYPE` unset or `auto`, which uses bfloat16). The generator also reloads once in float32 automatically. Set `PAATTU_DTYPE=float32` only if you have plenty of free RAM. (ACE-Step's own hint mentions `ACESTEP_DTYPE`, but nothing reads that variable.)
+
+---
+
+## You typed a command at a listen rating prompt
+
+**Symptom**
+
+```
+  clarity 1-5: python -m paattu pick 123731 1
+  type a number from 1 to 5, or press Enter to skip
+  clarity 1-5:
+```
+
+**Cause:** `listen` (or `make` / `resume` after "Listen to the top takes and rate them now?") is still waiting for a rating. The text you typed is not run as a command. It is only checked as a rating, and it is not a number from 1 to 5.
+
+**Fix**
+1. Type a number from 1 to 5 and press Enter, or press Enter with nothing typed to skip this rating.
+2. To stop rating, press **Ctrl+C**. Ratings for the takes you already finished are saved in `run.json`.
+3. When you see the normal `PS F:\...>` prompt again, type your command there.
+
+---
+
+## RAM full: the PC or the takes are very slow
+
+**Symptoms**
+- A 60-second take takes 6 to 10 minutes instead of 1 to 2.
+- Task Manager → Performance → Memory shows 15+ GB of 15.9 GB in use.
+- The mouse, browser or music player stutters while paattu generates.
+
+**Cause:** the ACE-Step worker (`server start`) or a generation keeps about **10 GB of RAM** in use (measured 10.3 to 10.7 GB). Your PC has 15.9 GB. Brave, Chrome, WhatsApp Desktop, Discord and other apps easily use the other 5 GB. Then Windows moves memory to the page file on disk, and everything gets 3 to 5 times slower.
+
+**Fix**
+1. Close Brave (and other browsers), WhatsApp Desktop, Discord, games and the NVIDIA overlay before you generate. Check they are really closed (not just in the system tray): Task Manager → Processes.
+2. Listen to takes with the normal music player, not in a browser tab.
+3. When you are done generating for a while, run `python -m paattu server stop`. It frees the 10 GB at once.
+4. Use `--takes 2`, and `length: short`.
+
+---
+
+## The worker stopped by itself (idle auto-stop)
+
+**Symptom:** `python -m paattu server status` says `server: stopped`, although you started it earlier. The end of `model_cache\server\server.log` says `idle for 120 min: stopping to free memory`. Or the next `make` prints the model-loading lines again and takes about 7 minutes longer.
+
+**Cause:** this is normal. The worker stops by itself after **120 minutes without a job**, to give the 10 GB of RAM back. The time is printed by `server status` ("stops by itself after 120 idle minutes").
+
+**Fix**
+- Start it again: `python -m paattu server start --wait`.
+- For a long session with breaks: `python -m paattu server start --wait --idle-minutes 240`. `--idle-minutes 0` never stops by itself (then remember `server stop`).
+- Nothing is lost: without a worker, `make` and `generate` load the model themselves.
+
+---
+
+## The first job after a break is slow
+
+**Symptom:** the worker is running and the model is loaded, but the first take after a break takes 4 to 5 minutes (measured: 283 s) instead of about 1 minute (63 s). The next take is fast again.
+
+**Cause:** while the worker waited and you used other programs, Windows moved the worker's memory to the page file on disk, because RAM was short (only 0.7 to 1 GB was free). The first take reads it back from disk. This is Windows memory management, not a paattu bug.
+
+**Fix**
+- Close other apps before you start the next song (see "RAM full" above). Then the worker's memory stays in RAM.
+- Accept the slower first take, or `server stop` and `server start --wait` again before a batch of songs (that takes about 6.5 minutes, so it is only worth it before several songs).
+
+---
+
+## A secret (API key or token) was shown in a screenshot, chat or video
+
+**Symptom:** you shared a screenshot, a screen recording or a pasted log, and it showed your `.env` file, an API key (Gemini, Groq), or a Hugging Face token.
+
+**Cause:** `.env` holds secrets. Anyone who sees a key can use it, and your free quota or account with it.
+
+**Fix: rotate the key** (make a new one and delete the old one) at once:
+1. Gemini: https://aistudio.google.com/apikey → delete the old key → create a new one.
+2. Groq: https://console.groq.com/keys → delete the old key → create a new one.
+3. Hugging Face: https://huggingface.co/settings/tokens → **Invalidate and refresh** (or delete) the token → make a new **read** token.
+4. Put the new values in `.env`, for example `HF_TOKEN=<your token>`, and save.
+5. Run `python -m paattu doctor` to check that the new keys are found.
+
+To prevent it: never open `.env` while you share your screen or take screenshots. `doctor` does not print key values, so its output is safe to share. Never paste `.env` into a chat or an issue, and never commit it to git (it is in `.gitignore`).
 
 ---
 

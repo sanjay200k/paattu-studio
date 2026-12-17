@@ -33,74 +33,79 @@ preset: birthday
 
 The run folder also has `report.md`, a short report that says **PASS** or **FAIL** for each quality check.
 
-## Quick start (about 10 minutes of typing, then waiting)
+## Quick start: your daily flow
 
 This assumes the setup in [04_SETUP_AND_CONFIG.md](04_SETUP_AND_CONFIG.md) is already done on your PC (it is, on your GTX 1650 PC).
 
-**Be honest with yourself about time:** on the GTX 1650 the model needs about **6 minutes to load**, then one 60-second take takes about **2 to 3 minutes** with other apps closed (measured: 132 s), or 6 to 10 minutes if a browser is open and RAM runs out (your first real run made 2 takes in 24 minutes). Close other apps, use `--takes 2` while you learn, and start `python -m paattu server start` once per session so the model loads only once.
+**Time on the GTX 1650:** the model needs about **6 to 7 minutes to load**. Load it once per session with `server start --wait`. After that, one 60-second take takes about **1 to 2 minutes** through the warm worker (measured: 63 s), or 2 to 5 minutes for the first job after the PC sat idle. If RAM is full (a browser open), a take can take 6 to 10 minutes. Close other apps and use `--takes 2`.
 
-1. Open **PowerShell** (or the Terminal tab in PyCharm).
+### 1. Open PowerShell and get ready
 
-2. Go to the project folder. The quotes are needed because the path has a space:
+Open **PowerShell** (or the Terminal tab in PyCharm) and type these three lines. The quotes are needed because the path has a space:
 
-   ```powershell
-   cd "F:\AI automation\paattu-studio\Main_content"
-   ```
+```powershell
+cd "F:\AI automation\paattu-studio\Main_content"
+.venv\Scripts\Activate.ps1
+chcp 65001
+```
 
-3. Turn on the project's Python environment (the "venv"). Your prompt then starts with `(.venv)`:
+- `cd` goes to the project folder. Every `python -m paattu` command must run from here.
+- `Activate.ps1` turns on the project's Python environment (the "venv"). Your prompt then starts with `(.venv)`.
+- `chcp 65001` makes Tamil letters show correctly in this window.
 
-   ```powershell
-   .venv\Scripts\Activate.ps1
-   ```
+If something seems wrong, run `python -m paattu doctor`. Every important line should say `OK`.
 
-4. Make Tamil letters show correctly in this window:
+### 2. Load the music model once
 
-   ```powershell
-   chcp 65001
-   ```
+```powershell
+python -m paattu server start --wait
+```
 
-5. Check that everything is ready. Every important line should say `OK`:
+This starts the ACE-Step worker in the background and waits until the model is loaded (about 6 to 7 minutes). It stays loaded for every song you make today. It stops by itself after 120 idle minutes.
 
-   ```powershell
-   python -m paattu doctor
-   ```
+### 3. Write the brief
 
-6. Start the ACE-Step worker once per session, so the model (about 6 minutes to load) stays loaded for every song you make today:
+```powershell
+python -m paattu new-brief
+```
 
-   ```powershell
-   python -m paattu server start
-   ```
+Answer the questions. Press **Enter** to accept the value in `[brackets]`. At the end it prints where it saved the brief and the next command:
 
-7. Make a whole song from the example birthday brief (`--clarity` sings 10 % slower with clearer diction):
+```
+Saved F:\AI automation\paattu-studio\Main_content\briefs\birthday-divya.yaml
+Next: python -m paattu make "F:\AI automation\paattu-studio\Main_content\briefs\birthday-divya.yaml" --takes 2
+```
 
-   ```powershell
-   python -m paattu make briefs\example_birthday.yaml --takes 2 --clarity
-   ```
+### 4. Make the song
 
-8. Follow the screen. With your current `.env` (`LYRICS_BACKEND=manual`) this happens:
-   1. Notepad opens `prompt.txt` and `response.txt`.
-   2. Copy all of `prompt.txt` into any free chatbot (Gemini, ChatGPT, Claude...).
-   3. Paste the chatbot's reply into `response.txt`, below the lines that start with `#`. Save.
-   4. Press **Enter** in PowerShell.
-   5. The lyrics and the QA result are printed. QA means "quality assurance": an automatic check of the lyrics. Type `y` to approve.
-   6. Wait while the takes are generated (about 11 minutes for 2 takes including the model load, or about 5 minutes if the server is already running; an ETA line tells you).
-   7. Wait while the takes are scored (about 2 to 4 minutes on the CPU).
-   8. paattu asks "Listen to the top takes and rate them now?". Press Enter: each take opens in your music player, and you rate **clarity** and **overall** from 1 to 5. Your ratings decide the ranking.
-   9. A table of the top takes appears. Press **Enter** to accept the best one, or type another take number.
-   10. The song is mastered, and the preview (starting at the first chorus) and videos are made.
+```powershell
+python -m paattu make briefs\birthday-divya.yaml --takes 2 --clarity
+```
 
-9. Read the result:
+`--clarity` sings 10 % slower and asks for clearer words. Then follow the screen. With your current `.env` (`LYRICS_BACKEND=manual`) this happens:
 
-   ```powershell
-   python -m paattu report
-   ```
+1. **Paste the lyrics.** Notepad opens `prompt.txt` and `response.txt`. Copy all of `prompt.txt` into any free chatbot (Gemini, ChatGPT, Claude...). Paste the chatbot's reply into `response.txt`, **below** the lines that start with `#`. Save, and press **Enter** in PowerShell.
+2. **Approve.** The lyrics and the QA result are printed (QA = an automatic check of the lyrics). Read them. Type `y` to approve, `r` to check again after you edit the files, or `q` to stop.
+3. **Wait.** An ETA line tells you how long. The takes are generated (about 2 to 5 minutes for 2 takes with the warm worker), then scored by whisper on the CPU (about 2 to 4 minutes).
+4. **Listen and rate.** paattu asks "Listen to the top takes and rate them now?". Press Enter. Each take opens in your music player. Type **clarity** and **overall** from 1 to 5 (Enter skips). Only type a number here, not a command. Your ratings decide the ranking.
+5. **Pick.** A table of the top takes appears. Press **Enter** to accept the best one, or type another take number.
+6. The song is mastered, and the preview (starting at the first chorus) and the two videos are made. It ends with `Done. Outputs in ...\final`.
 
-10. Open the files, and stop the worker when you are done for the day (it frees about 10 GB of RAM):
+### 5. Play the files and check the report
 
-   ```powershell
-   explorer runs
-   python -m paattu server stop
-   ```
+See [Play the songs](#play-the-songs) below. To read the PASS/FAIL report of the latest run:
+
+```powershell
+python -m paattu report
+```
+
+### 6. Stop the worker at the end of the day
+
+```powershell
+python -m paattu server stop
+```
+
+This frees about 10 GB of RAM.
 
 **If it stops** for any reason (you pressed `q`, a crash, you closed the window), it prints a `resume` command. Run it to carry on from where it stopped, for example:
 
@@ -108,11 +113,52 @@ This assumes the setup in [04_SETUP_AND_CONFIG.md](04_SETUP_AND_CONFIG.md) is al
 python -m paattu resume 123731
 ```
 
-**Several songs?** Write one brief per song (`python -m paattu new-brief`), then let `batch` do the waiting: it asks for all the lyrics approvals first, then generates every song unattended and scores them:
+**Want to rate again, or pick another take?** `python -m paattu listen 123731`, then `python -m paattu pick 123731 2`.
+
+**Several songs?** Write one brief per song (`python -m paattu new-brief`), then let `batch` do the waiting. It asks for all the lyrics approvals first, then generates every song unattended and scores them. Then `listen` and `pick` each run:
 
 ```powershell
 python -m paattu batch briefs\order_*.yaml --takes 2 --clarity
 ```
+
+## Play the songs
+
+All finished files are in the run's `final\` folder. Run these from the project folder. Replace the run folder name with yours (`python -m paattu runs` lists them). `start` opens a file in its normal Windows program.
+
+```powershell
+start "runs\20261216-114311_birthday-priya\final\final.mp3"       # the full song
+start "runs\20261216-114311_birthday-priya\final\preview.mp3"     # 20 s watermarked sample
+start "runs\20261216-114311_birthday-priya\final\video_9x16.mp4"  # tall video (Reels, Shorts, status)
+start "runs\20261216-114311_birthday-priya\final\video_16x9.mp4"  # wide video (YouTube)
+explorer "runs\20261216-114311_birthday-priya\final"              # open the folder
+```
+
+**Open the `final\` folder of the newest finished run** (one line, no need to type the run name):
+
+```powershell
+explorer (Get-ChildItem runs\*\final\final.mp3 | Sort-Object LastWriteTime | Select-Object -Last 1).Directory.FullName
+```
+
+To listen to the raw takes before you pick, use `python -m paattu listen <run>`. It plays them for you. The raw takes are in `runs\<run>\takes\take_01.wav`, `take_02.wav`, ...
+
+## What to deliver to a customer
+
+1. **Before payment, send only the preview:** `final\preview.mp3`. It is 20 seconds long, starts at the first chorus, and has a beep every 6 seconds (a watermark). Never send `final.mp3`, `final.wav` or the videos before payment.
+2. **After payment, send the finished files:**
+
+   | file | for |
+   |---|---|
+   | `final.mp3` | The song, to play anywhere and share on WhatsApp. |
+   | `video_9x16.mp4` | Instagram Reels, YouTube Shorts, WhatsApp status. |
+   | `video_16x9.mp4` | YouTube and big screens. |
+   | `lyrics.ta.txt` (and `lyrics.tanglish.txt`) | Optional: the lyrics as text. |
+   | `final.wav` | Only if the customer asks for studio quality (big file). |
+
+3. **Give the licence wording in writing** (shop listing, invoice or message):
+
+   > This is an original song made for you with AI tools, then checked and finished by us. Licence: for personal use and use on your own channel / social media. Not for resale, not for registering with music distributors or Content ID, and not for TV / film / ad broadcast without a separate agreement. The voice is AI-generated and does not imitate any real singer.
+
+Before you send anything, go through the checklist in [10_LICENSING_AND_RULES.md](10_LICENSING_AND_RULES.md#checklist-before-delivering-a-song): you listened to it yourself, the name sounds right, and `report.md` says PASS (or FAIL for a reason you accept).
 
 ## Map of the docs
 
@@ -129,3 +175,5 @@ python -m paattu batch briefs\order_*.yaml --takes 2 --clarity
 | [09_GLOSSARY.md](09_GLOSSARY.md) | You meet a word you don't know (LUFS, VRAM, seed...). |
 | [10_LICENSING_AND_RULES.md](10_LICENSING_AND_RULES.md) | Before you sell a song, or before you add a new tool. |
 | [11_ROADMAP.md](11_ROADMAP.md) | You want to know what is built and what comes next. |
+
+All of these docs are also in one file: `docs\paattu-studio-guide.pdf` (to print or read offline) and `docs\paattu-studio-guide.html` (for the browser). Rebuild them after a change with `python scripts\build_docs_pdf.py`.

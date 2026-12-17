@@ -354,6 +354,7 @@ No GPU, no internet, no ACE-Step and no API keys are needed. LLM calls, the Spac
 | `test_m3_tamil.py` | Tamil default, short-song prompt and QA warnings, `--bpm`/`--clarity`, lenient matching (with the docs/06 transcript), `listen` ratings and ranking, chorus-start preview. |
 | `test_m4_speed.py` | Worker loop with a fake engine (model reuse, reload, cancel, stop, idle timeout, bad requests), client liveness, LocalBackend routing, `batch`, ETA maths. |
 | `test_docs.py` | docs/03's option reference matches `--help`. |
+| `test_docs_pdf.py` | Links between docs become anchors; `build_docs_pdf.py` writes a non-empty PDF and HTML with drawn diagrams (skipped without Edge or Chrome). |
 
 ---
 
@@ -438,6 +439,17 @@ Example: `python -m paattu takes RUN`, to list the takes of a run with their see
 2. Check it: `python -m paattu --help` and `python -m paattu takes --help`, then `python -m paattu takes 123731`.
 3. Add a test, for example in `tests\test_cli.py`, using `typer.testing.CliRunner` like the existing tests.
 4. Document it in [03_COMMANDS.md](03_COMMANDS.md).
+
+### After changing the docs
+
+The Markdown files in `docs\` are the source. After you change one, or a command's help text, run:
+
+```powershell
+python scripts\gen_command_docs.py     # only if a --help text changed
+python scripts\build_docs_pdf.py       # rebuilds docs\paattu-studio-guide.pdf and .html
+```
+
+`build_docs_pdf.py` needs Microsoft Edge (or Chrome) and the packages `websocket-client` and `pypdf` (both in `requirements.txt`). It takes about 15 seconds.
 
 ### After changing `notebooks\colab_generate.py`
 
