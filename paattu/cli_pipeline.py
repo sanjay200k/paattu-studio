@@ -11,7 +11,7 @@ from rich.markup import escape
 
 from .brief import load_brief
 from .cli import _fail, app, console
-from .runs import Run, create_run, open_run
+from .runs import Run, create_run, open_run, quote_path, short_ref
 
 
 def _open_in_editor(path: Path) -> None:
@@ -33,10 +33,12 @@ def _wait_for_paste(prompt_path: Path, response_path: Path) -> None:
     direct = [run_dir / "lyrics.ta.txt", run_dir / "lyrics.tanglish.txt"]
     if has_content(response_path.read_text(encoding="utf-8")):
         return  # already pasted (e.g. on resume)
+    from .lyrics import manual_reason  # noqa: PLC0415
+
     console.print(
-        "\n[bold]Manual lyrics mode[/] (no LLM key found).\n"
-        f"1. Open [cyan]{prompt_path}[/] and paste it into any free chatbot.\n"
-        f"2. Paste the reply into [cyan]{response_path}[/] below the # example lines and save.\n"
+        f"\n[bold]{escape(manual_reason())}[/]\n"
+        f"1. Open [cyan]{escape(quote_path(prompt_path))}[/] and paste it into any free chatbot.\n"
+        f"2. Paste the reply into [cyan]{escape(quote_path(response_path))}[/] below the # example lines and save.\n"
         "   Accepted: JSON {\"tamil\", \"tanglish\"}, Tamil + '=== TANGLISH ===' + Tanglish, or only one script.\n"
         f"   Or write the lyrics straight into {direct[0].name} / {direct[1].name} in the run folder.\n"
     )
@@ -52,8 +54,16 @@ def _wait_for_paste(prompt_path: Path, response_path: Path) -> None:
 
 
 def resume_cmd(run: Run, extra: str = "") -> str:
-    p = str(run.path)
-    return f"python -m paattu resume {chr(34) + p + chr(34) if ' ' in p else p}{extra}"
+    return f"python -m paattu resume {short_ref(run)}{extra}"
+
+
+def cmd_for(run: Run, command: str, extra: str = "") -> str:
+    """A copy-pasteable command for RUN using its short unique id (e.g. 123731)."""
+    return f"python -m paattu {command} {short_ref(run)}{extra}"
+
+
+def print_next(*cmds: str) -> None:
+    console.print("\nNext: " + "  or  ".join(f"[bold]{escape(c)}[/]" for c in cmds), soft_wrap=True)
 
 
 def print_resume_hint(run: Run, extra: str = "") -> None:
@@ -128,7 +138,7 @@ def do_lyrics(brief_path: Path, backend: str = "auto", open_editor: bool = True,
     except Exception as e:
         _fail(f"invalid brief {brief_path}:\n{e}")
     run = create_run(brief, brief_path)
-    console.print(f"Run folder: [cyan]{run.path}[/]")
+    console.print(f"Run folder: [cyan]{escape(quote_path(run.path))}[/]  (short id: {short_ref(run)})")
     if brief.instrumental:
         console.print("Instrumental preset - lyrics skipped.")
         run.mark_stage("lyrics")
@@ -153,7 +163,7 @@ def lyrics(
 ) -> None:
     """Generate + QA lyrics for BRIEF into a new run folder."""
     run = do_lyrics(brief, backend, open_editor, show_text=not no_preview_text)
-    console.print(f"\nNext: [bold]python -m paattu generate {run.path}[/]  (or: {resume_cmd(run)})")
+    print_next(cmd_for(run, "generate"), resume_cmd(run))
 
 
 def approve_lyrics(run: Run, brief=None, *, ask: bool = True, override_qa: bool = False,
@@ -208,9 +218,21 @@ def approve_lyrics(run: Run, brief=None, *, ask: bool = True, override_qa: bool 
     run.mark_stage("approved")
 
 
+def announce_archive(run: Run, replace: bool) -> None:
+    """Move the previous takes/scores/final away before new takes are made, and say where."""
+    dest = run.archive_outputs(replace=replace)
+    if dest is not None:
+        console.print(f"[yellow]Archived the previous takes, transcripts, scores and final/ to[/] "
+                      f"[cyan]{escape(quote_path(dest))}[/]", soft_wrap=True)
+    elif replace:
+        console.print("[yellow]Deleted the previous takes, transcripts, scores and final/ (--replace)[/]")
+
+
 def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed: int | None = None,
                 import_zip: Path | None = None, model: str = "", steps: int = 8, approved: bool = False,
-                override_qa: bool = False, show_text: bool = True) -> Run:
+                override_qa: bool = False, show_text: bool = True, replace: bool = False,
+                only_missing: bool = False) -> Run:
+    """only_missing: reuse job.json (same seeds and lyrics) and make only the takes that have no wav."""
     from . import generate as gen  # noqa: PLC0415
 
     try:
@@ -222,26 +244,24 @@ def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed
     if import_zip:
         job = run.read_json(run.job_file)
         if not job:
-            _fail(f"{run.job_file} not found: generate with --backend colab first so the zip can be checked")
+            _fail(f"{quote_path(run.job_file)} not found: generate with --backend colab first so the zip can be checked")
         try:
             zp = gen.find_takes_zip(import_zip, run.name)
             warnings = gen.validate_meta(gen.read_zip_meta(zp), job, zp.name)
+            if not job.get("only"):  # a full set of takes replaces the old one; a partial import adds to it
+                announce_archive(run, replace)
             files = gen.import_takes(zp, run.takes_dir, job)
         except (gen.GenerationError, OSError, ValueError) as e:
             _fail(str(e))
-        console.print(f"[green]Imported {len(files)} takes[/] from {zp} into {run.takes_dir}")
+        console.print(f"[green]Imported {len(files)} takes[/] from {escape(quote_path(zp))} into "
+                      f"{escape(quote_path(run.takes_dir))}", soft_wrap=True)
         for w in warnings:
             console.print(f"  [yellow]warn[/] {escape(w)}")
         run.unmark_stages_from("generate")
-        run.mark_stage("generate")
+        _report_missing(run)
+        if not run.missing_takes():
+            run.mark_stage("generate")
         return run
-
-    tamil_text = tanglish_text = ""
-    if not brief.instrumental:
-        if not approved:  # re-check after manual edits; errors offer yes-anyway
-            approve_lyrics(run, brief, ask=False, override_qa=override_qa, show_text=show_text)
-        tamil_text = run.lyrics_ta.read_text(encoding="utf-8") if run.lyrics_ta.exists() else ""
-        tanglish_text = run.lyrics_tanglish.read_text(encoding="utf-8") if run.lyrics_tanglish.exists() else ""
 
     try:
         b = gen.get_backend(backend)
@@ -249,16 +269,34 @@ def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed
         _fail(str(e))
     if b.name == "local":
         b.log = lambda line: console.print(line, markup=False, highlight=False, soft_wrap=True)
-    model = model or gen.DEFAULT_MODEL.get(b.name, "acestep-v15-turbo")
-    job = gen.build_job(run, brief, takes, seed, b.name, tamil_text, tanglish_text, steps=steps, model=model)
-    console.print(f"Backend [bold]{b.name}[/]: {b.available()[1]}")
-    console.print(f"Caption: {job['caption']}")
-    console.print(f"Model {model}; {takes} takes, seeds {job['base_seed']}..{job['base_seed'] + takes - 1}, {job['duration']} s, {job['bpm']} bpm")
+
+    missing = run.missing_takes() if only_missing else []
+    if missing:
+        job = run.read_json(run.job_file)
+        job["only"] = missing
+        model = job.get("model", "")
+        console.print(f"Resuming generation: {len(job['takes']) - len(missing)} of {len(job['takes'])} takes exist; "
+                      f"making only {', '.join(f'take_{i:02d}' for i in missing)} with the same seeds")
+    else:
+        tamil_text = tanglish_text = ""
+        if not brief.instrumental:
+            if not approved:  # re-check after manual edits; errors offer yes-anyway
+                approve_lyrics(run, brief, ask=False, override_qa=override_qa, show_text=show_text)
+            tamil_text = run.lyrics_ta.read_text(encoding="utf-8") if run.lyrics_ta.exists() else ""
+            tanglish_text = run.lyrics_tanglish.read_text(encoding="utf-8") if run.lyrics_tanglish.exists() else ""
+        model = model or gen.DEFAULT_MODEL.get(b.name, "acestep-v15-turbo")
+        job = gen.build_job(run, brief, takes, seed, b.name, tamil_text, tanglish_text, steps=steps, model=model)
+        announce_archive(run, replace)
+    n = len(job.get("only") or job["takes"])
+    console.print(f"Backend [bold]{b.name}[/]: {escape(b.available()[1])}", soft_wrap=True)
+    console.print(f"Caption: {escape(job['caption'])}", soft_wrap=True)
+    console.print(f"Model {job.get('model')}; {n} take(s), seeds {job['base_seed']}..{job['base_seed'] + len(job['takes']) - 1}, "
+                  f"{job['duration']} s, {job['bpm']} bpm")
     run.unmark_stages_from("generate")
     if b.name == "colab":
         gen.run_generation(run, job, b)
         console.print(
-            f"\nWrote [cyan]{run.job_file}[/]. Open notebooks/acestep_colab.ipynb in Google Colab (T4 GPU),\n"
+            f"\nWrote [cyan]{escape(quote_path(run.job_file))}[/]. Open notebooks/acestep_colab.ipynb in Google Colab (T4 GPU),\n"
             f"upload job.json, run all, download takes.zip, then:\n"
             f"  [bold]{escape(resume_cmd(run, ' --import takes.zip'))}[/]", soft_wrap=True
         )
@@ -266,7 +304,7 @@ def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed
     try:
         if b.name == "local":
             console.print("Generating on this PC (first run downloads ~10 GB of weights; full log: "
-                          f"{run.path / 'local_generate.log'})", markup=False, soft_wrap=True)
+                          f"{quote_path(run.path / 'local_generate.log')})", markup=False, soft_wrap=True)
             files = gen.run_generation(run, job, b)
         else:
             with console.status("Generating takes (Space queue can take a few minutes per take)..."):
@@ -277,8 +315,23 @@ def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed
         _fail(f"{e}\n{tip}")
     for f in files:
         console.print(f"  [green]+[/] {f.relative_to(run.path)}")
+    if _report_missing(run, hint=False):
+        raise typer.Exit(1)  # the caller's resume_on_stop prints the resume command
     run.mark_stage("generate")
     return run
+
+
+def _report_missing(run: Run, hint: bool = True) -> bool:
+    """Print which takes are missing after a partial batch. True if any are missing."""
+    missing = run.missing_takes()
+    if not missing:
+        return False
+    total = len(run.read_json(run.job_file).get("takes", []))
+    console.print(f"[yellow]{total - len(missing)} of {total} takes were made; missing: "
+                  f"{', '.join(f'take_{i:02d}' for i in missing)}.[/] Resume makes only the missing ones.")
+    if hint:
+        print_resume_hint(run)
+    return True
 
 
 @app.command()
@@ -292,11 +345,17 @@ def generate(
     import_zip: Path = typer.Option(None, "--import", help="Import takes.zip from the Colab notebook"),
     override_qa: bool = typer.Option(False, "--override-qa", help="Continue even if lyrics QA has errors"),
     no_preview_text: bool = typer.Option(False, "--no-preview-text", help="Print file paths instead of lyric text"),
+    replace: bool = typer.Option(False, "--replace", help="Delete the previous takes/scores/final instead of archiving them"),
 ) -> None:
-    """Generate N takes for RUN."""
-    r = do_generate(run, takes, backend, seed, import_zip, model, steps, override_qa=override_qa,
-                    show_text=not no_preview_text)
-    console.print(f"\nNext: [bold]python -m paattu score {r.path}[/]")
+    """Generate N takes for RUN (previous takes are moved to RUN/archive/<time>/ first)."""
+    try:
+        ref = open_run(run)
+    except FileNotFoundError as e:
+        _fail(str(e))
+    with resume_on_stop(ref):
+        r = do_generate(ref.path, takes, backend, seed, import_zip, model, steps, override_qa=override_qa,
+                        show_text=not no_preview_text, replace=replace)
+    print_next(cmd_for(r, "score"))
 
 
 def print_scores(rows: list[dict], instrumental: bool, top: int | None = None) -> None:
@@ -350,7 +409,7 @@ def score(run: str = typer.Argument(..., help="Run folder (path, name, or unique
     """Score and rank the takes of RUN (writes scores.csv and report.md)."""
     r, rows = do_score(run)
     if rows:
-        console.print(f"\nNext: [bold]python -m paattu pick {r.name} {int(rows[0]['take'].split('_')[-1])}[/]")
+        print_next(cmd_for(r, "pick", f" {int(rows[0]['take'].split('_')[-1])}"))
 
 
 def _tags_for(run: Run, take_n: int):
@@ -433,11 +492,10 @@ def do_pick(run_ref, take_n: int, video: bool = True, stems: bool = False, vocal
     write_report(run, scores, final=final_metrics, picked=picked)
     run.set_flag("picked", take_n)
     run.mark_stage("pick")
-    rep = run.report_file.read_text(encoding="utf-8")
-    passed = "Overall: **PASS**" in rep
+    passed = bool((run.flag("verdict") or {}).get("pass"))
     console.print(f"\nFinal: {final_metrics['lufs']:.1f} LUFS, {final_metrics['true_peak']:.1f} dBTP, "
                   f"{final_metrics['duration']:.1f} s -> [bold]{'[green]PASS' if passed else '[red]FAIL'}[/]")
-    console.print(f"Report: [cyan]{run.report_file}[/]")
+    console.print(f"Report: [cyan]{escape(quote_path(run.report_file))}[/]")
     return run
 
 
@@ -457,24 +515,30 @@ def pick(
 def continue_pipeline(run: Run, *, takes: int = 4, backend: str = "auto", lyrics_backend: str = "auto",
                       seed: int | None = None, video: bool = True, stems: bool = False,
                       background: Path | None = None, yes: bool = False, override_qa: bool = False,
-                      show_text: bool = True, import_zip: Path | None = None) -> None:
+                      show_text: bool = True, import_zip: Path | None = None, replace: bool = False) -> None:
     """Run every stage that is not done yet: lyrics -> approve -> generate -> score -> pick."""
     import json  # noqa: PLC0415
 
     b = run.brief()
     done = run.completed_stages()
-    console.print(f"Run [cyan]{run.path}[/]; done: {', '.join(done) or 'nothing yet'}")
+    console.print(f"Run [cyan]{escape(quote_path(run.path))}[/] (short id {short_ref(run)}); "
+                  f"done: {', '.join(done) or 'nothing yet'}", soft_wrap=True)
     if "lyrics" not in done:
         write_lyrics_into(run, b, lyrics_backend)
         done = run.completed_stages()
 
     if import_zip:
-        do_generate(run.path, import_zip=import_zip)
+        do_generate(run.path, import_zip=import_zip, replace=replace)
+        if run.missing_takes():
+            raise typer.Exit(1)
+    elif "generate" not in done and run.takes() and run.missing_takes():
+        # a batch stopped part-way: make only the missing takes, same job.json (seeds + lyrics)
+        do_generate(run.path, backend=backend, only_missing=True)
     elif "generate" not in done:
         if not b.instrumental:
             approve_lyrics(run, b, ask=not yes, show_text=show_text, interactive=not yes,
                            override_qa=override_qa or ("approved" in done and bool(run.flag("qa_override"))))
-        do_generate(run.path, takes, backend, seed, approved=True)  # colab exports and exits
+        do_generate(run.path, takes, backend, seed, approved=True, replace=replace)  # colab exports and exits
     done = run.completed_stages()
 
     if "score" not in done:
@@ -486,15 +550,15 @@ def continue_pipeline(run: Run, *, takes: int = 4, backend: str = "auto", lyrics
         _fail("no scored takes")
 
     if "pick" in done:
-        console.print(f"Already picked take {run.flag('picked', '?')}; outputs in [cyan]{run.final_dir}[/]")
-        console.print(f"Report: [cyan]{run.report_file}[/]")
+        console.print(f"Already picked take {run.flag('picked', '?')}; outputs in [cyan]{escape(quote_path(run.final_dir))}[/]")
+        console.print(f"Report: [cyan]{escape(quote_path(run.report_file))}[/]")
         return
     console.rule("Top 3")
     print_scores(rows, b.instrumental, top=3)
     best = int(rows[0]["take"].split("_")[-1])
     take_n = best if yes else typer.prompt("Pick take number", default=best, type=int)
     do_pick(run.path, take_n, video, stems, 0.0, background)
-    console.print(f"\n[bold green]Done.[/] Outputs in [cyan]{run.final_dir}[/]")
+    console.print(f"\n[bold green]Done.[/] Outputs in [cyan]{escape(quote_path(run.final_dir))}[/]")
 
 
 @app.command()
@@ -510,6 +574,7 @@ def make(
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip the approval pauses (auto-pick the best take)"),
     override_qa: bool = typer.Option(False, "--override-qa", help="Continue even if lyrics QA has errors"),
     no_preview_text: bool = typer.Option(False, "--no-preview-text", help="Print file paths instead of lyric text"),
+    replace: bool = typer.Option(False, "--replace", help="Delete old takes/scores/final instead of archiving them"),
 ) -> None:
     """Full pipeline: lyrics -> approval -> generate -> score -> top 3 -> pick -> outputs."""
     try:
@@ -520,7 +585,7 @@ def make(
     with resume_on_stop(run):
         continue_pipeline(run, takes=takes, backend=backend, lyrics_backend=lyrics_backend, seed=seed,
                           video=video, stems=stems, background=background, yes=yes,
-                          override_qa=override_qa, show_text=not no_preview_text)
+                          override_qa=override_qa, show_text=not no_preview_text, replace=replace)
 
 
 @app.command()
@@ -537,6 +602,7 @@ def resume(
     override_qa: bool = typer.Option(False, "--override-qa", help="Continue even if lyrics QA has errors"),
     no_preview_text: bool = typer.Option(False, "--no-preview-text", help="Print file paths instead of lyric text"),
     import_zip: Path = typer.Option(None, "--import", help="Import takes.zip from the Colab notebook, then continue"),
+    replace: bool = typer.Option(False, "--replace", help="Delete old takes/scores/final instead of archiving them"),
 ) -> None:
     """Continue RUN from its last completed stage using the files already in the folder."""
     try:
@@ -546,7 +612,7 @@ def resume(
     with resume_on_stop(r):
         continue_pipeline(r, takes=takes, backend=backend, lyrics_backend=lyrics_backend, seed=seed,
                           video=video, stems=stems, background=background, yes=yes, override_qa=override_qa,
-                          show_text=not no_preview_text, import_zip=import_zip)
+                          show_text=not no_preview_text, import_zip=import_zip, replace=replace)
 
 
 def _run_or_latest(run: str | None) -> Run:

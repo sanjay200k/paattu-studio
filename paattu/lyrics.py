@@ -260,6 +260,25 @@ def available_backends() -> list[str]:
     return [n for n, (ok, _) in BACKENDS.items() if ok()] + ["manual"]
 
 
+_MANUAL_WHY = ""
+
+
+def manual_reason(chosen: str | None = None, errors: list[str] | None = None) -> str:
+    """Why lyrics are being pasted by hand (shown to the user). Without arguments: the reason
+    recorded by the last generate_lyrics call."""
+    if chosen is None and errors is None and _MANUAL_WHY:
+        return _MANUAL_WHY
+    if errors:
+        return "Manual lyrics mode (the LLM backends failed: " + "; ".join(errors)[:200] + ")"
+    if config.env("LYRICS_BACKEND", "auto").lower() == "manual":
+        return "Manual lyrics mode (LYRICS_BACKEND=manual)"
+    if chosen == "manual" and any(config.env(k) for k in ("GEMINI_API_KEY", "GROQ_API_KEY")):
+        return "Manual lyrics mode (--lyrics-backend manual)"
+    if any(config.env(k) for k in ("GEMINI_API_KEY", "GROQ_API_KEY")):
+        return "Manual lyrics mode"
+    return "Manual lyrics mode (no LLM key found)"
+
+
 def choose_backend(name: str = "auto") -> str:
     name = (name or config.env("LYRICS_BACKEND", "auto")).lower()
     if name == "auto":
@@ -302,6 +321,8 @@ def generate_lyrics(
                 )
             if not response_path.exists() or not has_content(response_path.read_text(encoding="utf-8")):
                 response_path.write_text(RESPONSE_TEMPLATE, encoding="utf-8")
+            global _MANUAL_WHY
+            _MANUAL_WHY = manual_reason(chosen, errors)
             wait_for_paste(prompt_path, response_path)
             raw = response_path.read_text(encoding="utf-8")
             if not has_content(raw):  # user edited lyrics.ta.txt / lyrics.tanglish.txt directly

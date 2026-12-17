@@ -43,6 +43,36 @@ def verdict(checks) -> bool:
     return all(ok is not False for _, _, ok in checks) and any(ok for _, _, ok in checks)
 
 
+def checks_json(checks) -> list[dict]:
+    return [{"name": n, "value": v, "ok": ok} for n, v, ok in checks]
+
+
+def save_verdict(run, stage: str, take: str | None, checks, row: dict | None = None) -> dict:
+    """The PASS/FAIL decision, stored in run.json["verdict"]; `runs`, `report` and `pick` read it."""
+    row = row or {}
+    v = {"stage": stage, "pass": verdict(checks), "take": take, "checks": checks_json(checks),
+         "recall_strict": row.get("recall"), "recall_lenient": row.get("recall_lenient"),
+         "at": datetime.now().isoformat(timespec="seconds")}
+    run.set_flag("verdict", v)
+    return v
+
+
+def annotate_scores(run, scores: list[dict], instrumental: bool) -> list[dict]:
+    """Add the pre-master bar result (bar_pass + checks) to every row, also in scores.json."""
+    for r in scores:
+        checks = quality_bar(r, instrumental, mastered=False)
+        r["bar_pass"], r["checks"] = verdict(checks), checks_json(checks)
+    if run.scores_json.exists():
+        saved = run.read_json(run.scores_json)
+        if isinstance(saved, list):
+            by_take = {r["take"]: r for r in scores}
+            for r in saved:
+                if r.get("take") in by_take:
+                    r["bar_pass"], r["checks"] = by_take[r["take"]]["bar_pass"], by_take[r["take"]]["checks"]
+            run.write_json(run.scores_json, saved)
+    return scores
+
+
 def generation_section(run) -> list[str]:
     """Per-take generation details from takes/meta.json (local or Colab): time, VRAM, OOM fallbacks."""
     meta = run.read_json(run.takes_dir / "meta.json")
@@ -88,6 +118,8 @@ def write_report(run, scores: list[dict], final: dict | None = None, picked: str
         lines.append(f"- Backend: {job.get('backend')} | model: {job.get('model')} | base seed: {job.get('base_seed')}")
     lines += generation_section(run)
     lines += ["", "## Takes (ranked)", ""]
+    if scores and "take" in scores[0] and "total" in scores[0]:
+        annotate_scores(run, scores, brief.instrumental)
     if scores:
         hdr = ["take", "total", "seed", "script", "recall", "name", "LUFS", "TP dBTP", "max silence s", "dur s", "bar (pre-master)"]
         lines.append("| " + " | ".join(hdr) + " |")
@@ -106,7 +138,7 @@ def write_report(run, scores: list[dict], final: dict | None = None, picked: str
         take_row = next((r for r in scores if r["take"] == picked), {})
         merged = {**final, "recall": take_row.get("recall"), "name_heard": take_row.get("name_heard")}
         checks = quality_bar(merged, brief.instrumental, mastered=True)
-        overall = verdict(checks)
+        overall = save_verdict(run, "final", picked, checks, take_row)["pass"]
         lines += ["", f"## Final master ({picked})", "", "| check | value | result |", "|---|---|---|"]
         for name, val, ok in checks:
             lines.append(f"| {name} | {val} | {'n/a' if ok is None else ('PASS' if ok else 'FAIL')} |")
@@ -116,7 +148,8 @@ def write_report(run, scores: list[dict], final: dict | None = None, picked: str
             lines += ["", "Files in `final/`: " + ", ".join(files)]
     elif scores:
         best = scores[0]
-        ok = verdict(quality_bar(best, brief.instrumental, mastered=False))
+        ok = save_verdict(run, "pre-master", best["take"], quality_bar(best, brief.instrumental, mastered=False),
+                          best)["pass"]
         lines += ["", f"## Status: best take {best['take']} is **{'PASS' if ok else 'FAIL'}** (pre-master). "
                   f"Run `python -m paattu pick {run.name} <N>` to master."]
     text = "\n".join(lines) + "\n"
@@ -124,18 +157,38 @@ def write_report(run, scores: list[dict], final: dict | None = None, picked: str
     return text
 
 
+def run_verdict(run) -> dict | None:
+    """run.json["verdict"]; for runs made before it existed, re-derived from scores.json (+ the
+    mastered final.wav) and saved. None if the run has not been scored."""
+    v = run.flag("verdict")
+    if v:
+        return v
+    scores = run.read_json(run.scores_json) if run.scores_json.exists() else []
+    if not isinstance(scores, list) or not scores:
+        return None
+    try:
+        instrumental = run.brief().instrumental
+    except Exception:
+        return None
+    final = run.final_dir / "final.wav"
+    picked = run.flag("picked")
+    if final.exists():
+        from .audio import analyze  # noqa: PLC0415
+
+        take = f"take_{int(picked):02d}" if picked else scores[0]["take"]
+        row = next((r for r in scores if r["take"] == take), scores[0])
+        merged = {**analyze(final).to_dict(), "recall": row.get("recall"), "name_heard": row.get("name_heard")}
+        return save_verdict(run, "final", take, quality_bar(merged, instrumental, mastered=True), row)
+    best = scores[0]
+    return save_verdict(run, "pre-master", best["take"], quality_bar(best, instrumental, mastered=False), best)
+
+
 def report_result(run) -> str:
-    """PASS/FAIL from report.md, else lyrics QA status, else '-'."""
-    if run.report_file.exists():
-        text = run.report_file.read_text(encoding="utf-8")
-        if "Overall: **PASS**" in text:
-            return "PASS"
-        if "Overall: **FAIL**" in text:
-            return "FAIL"
-        if "is **PASS** (pre-master)" in text:
-            return "PASS (pre-master)"
-        if "is **FAIL** (pre-master)" in text:
-            return "FAIL (pre-master)"
+    """PASS/FAIL from run.json's verdict, else lyrics QA status, else '-'."""
+    v = run_verdict(run)
+    if v:
+        res = "PASS" if v["pass"] else "FAIL"
+        return res if v["stage"] == "final" else f"{res} (pre-master)"
     qa = run.read_json(run.qa_file)
     if qa:
         if qa.get("ok"):

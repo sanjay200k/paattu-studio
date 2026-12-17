@@ -398,7 +398,8 @@ def test_report_without_report_md_shows_qa(runs_root):
 
 def test_runs_lists_stage_and_result(runs_root):
     a = make_run(runs_root)
-    a.report_file.write_text("## Overall: **PASS**\n", encoding="utf-8")
+    a.set_flag("verdict", {"stage": "final", "pass": True, "take": "take_01", "checks": []})
+    a.report_file.write_text("## Overall: **FAIL** (wording no longer matters)\n", encoding="utf-8")
     b = create_run(Brief(**{**BASE, "recipient_name": "Zed"}), root=runs_root)
     r = runner.invoke(app, ["runs"], env={"COLUMNS": "200"})
     assert r.exit_code == 0

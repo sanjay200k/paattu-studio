@@ -175,25 +175,56 @@ class HFSpaceBackend:
         return kw
 
     def generate(self, job: dict, out_dir: Path) -> list[Path]:
+        """One Space call per take. A failed take does not stop the batch: finished takes are kept,
+        failures are recorded in takes/meta.json, and resume makes only the missing takes."""
+        import time  # noqa: PLC0415
+
         mapping = yaml.safe_load(SPACE_MAP.read_text(encoding="utf-8"))
-        client = self.client()
         ret = mapping.get("returns", {})
+        only = {int(i) for i in job.get("only") or []}
+        todo = [t for t in job["takes"] if not only or int(t["index"]) in only]
         out: list[Path] = []
-        for take in job["takes"]:
-            kw = self.build_kwargs(job, take, mapping)
+        results: list[dict] = []
+        try:
+            client = self.client()
+        except Exception as e:
+            raise GenerationError(f"could not connect to Space {self.space}: {e}") from e
+        for take in todo:
+            rec = {"index": take["index"], "seed": take["seed"], "script": take.get("script", ""),
+                   "file": take_path(out_dir, take["index"]).name, "status": "failed", "fallbacks": []}
+            t0 = time.monotonic()
             try:
+                kw = self.build_kwargs(job, take, mapping)
                 result = client.predict(api_name=mapping["api_name"], **kw)
-            except Exception as e:
-                raise GenerationError(f"Space call failed for take {take['index']}: {e}") from e
-            audio = result[ret.get("audio", 0)] if isinstance(result, (list, tuple)) else result
-            if isinstance(audio, dict):
-                audio = audio.get("path") or audio.get("value")
-            if not audio:
-                raise GenerationError(f"Space returned no audio for take {take['index']}: {str(result)[:300]}")
-            if isinstance(result, (list, tuple)) and "seed" in ret:
-                take["returned_seed"] = str(result[ret["seed"]])
-            out.append(to_wav(Path(audio), take_path(out_dir, take["index"])))
+                audio = result[ret.get("audio", 0)] if isinstance(result, (list, tuple)) else result
+                if isinstance(audio, dict):
+                    audio = audio.get("path") or audio.get("value")
+                if not audio:
+                    raise GenerationError(f"Space returned no audio: {str(result)[:300]}")
+                if isinstance(result, (list, tuple)) and "seed" in ret:
+                    take["returned_seed"] = str(result[ret["seed"]])
+                out.append(to_wav(Path(audio), take_path(out_dir, take["index"])))
+                rec.update(status="ok", model=job.get("model", ""), steps=job.get("inference_steps"),
+                           duration=job.get("duration"), seconds=round(time.monotonic() - t0, 1))
+            except Exception as e:  # one failed take must not lose the others
+                rec["error"] = f"{type(e).__name__}: {e}"[:500]
+            results.append(rec)
+        write_backend_meta(out_dir, job, results, {"gpu": f"HF Space {self.space}"})
+        failed = [r for r in results if r["status"] != "ok"]
+        job["generation"] = {"failed": [f"take_{int(r['index']):02d}: {r['error']}" for r in failed]}
+        if not out:
+            raise GenerationError("Space produced no takes:\n  " + "\n  ".join(job["generation"]["failed"]))
         return out
+
+
+def write_backend_meta(out_dir: Path, job: dict, results: list[dict], extra: dict | None = None) -> Path:
+    """takes/meta.json in the same format as the generator script (merged with earlier takes)."""
+    from importlib import util as _u  # noqa: PLC0415
+
+    spec = _u.spec_from_file_location("_paattu_colab_generate", config.GENERATOR_SCRIPT)
+    mod = _u.module_from_spec(spec)
+    spec.loader.exec_module(mod)  # stdlib-only at import time
+    return mod.write_meta(out_dir, job, mod.merge_results(out_dir, results), extra or {})
 
 
 # --------------------------------------------------------------------------- local
@@ -312,7 +343,10 @@ class LocalBackend:
         if not files:
             raise GenerationError(f"local generation produced no takes (exit {rc}). Last log lines:\n"
                                   + "\n".join(tail[-12:]) + f"\nFull log: {log_file}")
-        for f in files:  # 48 kHz 16-bit stereo like the other backends
+        only = {int(i) for i in job.get("only") or []}
+        for f in files:  # 48 kHz 16-bit stereo like the other backends (only the takes made now)
+            if only and int(f.stem.split("_")[-1]) not in only:
+                continue
             tmp = to_wav(f, f.with_name(f.stem + "_48k.wav"))
             tmp.replace(f)
         return files
@@ -422,16 +456,25 @@ def import_takes(zip_path: Path, out_dir: Path, job: dict | None = None) -> list
     if not files:
         shutil.rmtree(tmp, ignore_errors=True)
         raise GenerationError(f"no audio files in {zip_path}")
-    for old in out_dir.glob("take_*.wav"):  # don't mix with takes from an earlier attempt
-        old.unlink()
-    out = []
+    if job is not None:  # takes that don't belong to this job.json (stray files) never mix in
+        wanted = {int(t["index"]) for t in job.get("takes", [])}
+        for old in out_dir.glob("take_*.wav"):
+            m = re.search(r"(\d+)", old.stem)
+            if not m or int(m.group(1)) not in wanted:
+                old.unlink()
+    out = []  # earlier takes were archived by `generate` (or are kept on purpose for a partial import)
     for i, f in enumerate(files, 1):
         m = re.search(r"(\d+)", f.stem)
         idx = int(m.group(1)) if m else i
         out.append(to_wav(f, take_path(out_dir, idx)))
     meta_file = next((p for p in tmp.rglob("*") if p.name in META_NAMES), None)
     if meta_file:
-        shutil.copy2(meta_file, out_dir / "meta.json")
+        new_meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        old_meta = json.loads((out_dir / "meta.json").read_text(encoding="utf-8")) if (out_dir / "meta.json").exists() else {}
+        new_idx = {int(t["index"]) for t in new_meta.get("takes", []) + new_meta.get("failed", [])}
+        kept = [t for t in old_meta.get("takes", []) if int(t["index"]) not in new_idx and (out_dir / t["file"]).exists()]
+        new_meta["takes"] = sorted(kept + new_meta.get("takes", []), key=lambda t: int(t["index"]))
+        (out_dir / "meta.json").write_text(json.dumps(new_meta, indent=2, ensure_ascii=False), encoding="utf-8")
     shutil.rmtree(tmp, ignore_errors=True)
     return out
 

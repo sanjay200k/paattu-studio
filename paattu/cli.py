@@ -7,6 +7,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from . import config
@@ -119,45 +120,78 @@ def presets_cmd() -> None:
 
 
 # --------------------------------------------------------------------------- new-brief
+def _ask_choice(label: str, choices: list[str], default: str) -> str:
+    """Prompt until the answer is one of `choices` (case-insensitive)."""
+    while True:
+        ans = typer.prompt(f"{label} ({'/'.join(choices)})", default=default).strip().lower()
+        if ans in choices:
+            return ans
+        console.print(f"[yellow]'{ans}' is not valid. Choose one of: {', '.join(choices)}[/]")
+
+
+def _ask_int(label: str, lo: int, hi: int, blank_ok: bool = True) -> int | None:
+    """Prompt until the answer is a whole number in lo..hi (or blank when blank_ok)."""
+    while True:
+        ans = typer.prompt(label, default="", show_default=False).strip()
+        if not ans and blank_ok:
+            return None
+        if ans.isdigit() and lo <= int(ans) <= hi:
+            return int(ans)
+        console.print(f"[yellow]Enter a number from {lo} to {hi}{' or leave it blank' if blank_ok else ''}.[/]")
+
+
+def _ask_text(label: str, default: str | None = None) -> str:
+    while True:
+        ans = typer.prompt(label, default=default) if default is not None else typer.prompt(label)
+        if ans.strip():
+            return ans.strip()
+        console.print("[yellow]This can't be empty.[/]")
+
+
 @app.command("new-brief")
 def new_brief() -> None:
-    """Interactive questions -> briefs/<slug>.yaml."""
-    names = list_preset_names()
-    console.print("Presets: " + ", ".join(names))
-    preset = typer.prompt("Preset", default="birthday")
-    while preset not in names:
-        preset = typer.prompt(f"Unknown preset. Choose from {names}")
+    """Interactive questions -> briefs/<slug>.yaml (invalid answers are asked again)."""
+    from typing import get_args  # noqa: PLC0415
+
+    from .brief import Language, Length, Vocal  # noqa: PLC0415
     from .presets import load_preset  # noqa: PLC0415
 
+    names = list_preset_names()
+    console.print("Presets: " + ", ".join(names))
+    preset = _ask_choice("Preset", names, "birthday")
     p = load_preset(preset)
     data: dict = {"preset": preset}
-    if p.instrumental:
-        data["title"] = typer.prompt("Title")
-        data["occasion"] = typer.prompt("Use / occasion", default="background music")
-        data["mood"] = typer.prompt("Mood", default="positive")
-    else:
-        data["recipient_name"] = typer.prompt("Recipient name")
-        tn = typer.prompt("Name in Tamil script, e.g. பிரியா (optional, blank = auto)", default="", show_default=False)
-        if tn.strip():
-            data["tamil_name"] = tn.strip()
-        data["pronunciation"] = typer.prompt("Pronunciation hint", default=data["recipient_name"])
-        data["occasion"] = typer.prompt("Occasion", default=preset)
-        data["relationship"] = typer.prompt("Relationship (to the buyer)", default="friend")
-        data["memories"] = [typer.prompt(f"Memory {i}") for i in (1, 2, 3)]
-        data["mood"] = typer.prompt("Mood", default="happy")
-        data["language"] = typer.prompt("Language (tamil/tanglish/both)", default="both")
-        data["vocal"] = typer.prompt("Vocal (male/female)", default="female")
-    data["length"] = typer.prompt("Length (intro/short/full)", default=p.default_length)
-    bpm = typer.prompt("BPM override (blank = preset)", default="", show_default=False)
-    if bpm.strip():
-        data["bpm"] = int(bpm)
-    try:
-        brief = Brief.model_validate(data)
-    except Exception as e:  # pydantic ValidationError
-        _fail(str(e))
+    while True:
+        if p.instrumental:
+            data["title"] = _ask_text("Title")
+            data["occasion"] = typer.prompt("Use / occasion", default="background music")
+            data["mood"] = typer.prompt("Mood", default="positive")
+        else:
+            data["recipient_name"] = _ask_text("Recipient name")
+            tn = typer.prompt("Name in Tamil script, e.g. பிரியா (optional, blank = auto)", default="", show_default=False)
+            if tn.strip():
+                data["tamil_name"] = tn.strip()
+            data["pronunciation"] = typer.prompt("Pronunciation hint", default=data["recipient_name"])
+            data["occasion"] = typer.prompt("Occasion", default=preset)
+            data["relationship"] = typer.prompt("Relationship (to the buyer)", default="friend")
+            data["memories"] = [_ask_text(f"Memory {i}") for i in (1, 2, 3)]
+            data["mood"] = typer.prompt("Mood", default="happy")
+            data["language"] = _ask_choice("Language", list(get_args(Language)), "both")
+            data["vocal"] = _ask_choice("Vocal", [v for v in get_args(Vocal) if v != "none"], "female")
+        data["length"] = _ask_choice("Length", list(get_args(Length)), p.default_length)
+        bpm = _ask_int("BPM override (40-220, blank = preset)", 40, 220)
+        data.pop("bpm", None)
+        if bpm:
+            data["bpm"] = bpm
+        try:
+            brief = Brief.model_validate(data)
+            break
+        except Exception as e:  # pydantic ValidationError: explain and ask again
+            console.print(f"[red]That brief is not valid:[/] {escape(str(e))}\nLet's go through the questions again.")
     out = config.BRIEFS_DIR / f"{slugify(brief.slug)}.yaml"
     save_brief(brief, out)
     console.print(f"[green]Saved[/] {out}")
+    console.print(f"Next: [bold]python -m paattu make \"{out}\" --takes 2[/]", soft_wrap=True)
 
 
 # Commands for later milestones are registered from their own section below.

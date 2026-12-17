@@ -29,7 +29,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-SCRIPT_VERSION = 3
+SCRIPT_VERSION = 4
 XL_MODEL = "acestep-v15-xl-turbo"
 TURBO_MODEL = "acestep-v15-turbo"
 DEFAULT_MODEL = XL_MODEL
@@ -177,6 +177,19 @@ def fmt_gb(n_bytes: float) -> str:
 
 
 # --------------------------------------------------------------------------- outputs
+def merge_results(out_dir: Path, results: list[dict]) -> list[dict]:
+    """Keep the records of takes from an earlier meta.json that were not regenerated now
+    (resume with --only makes just the missing takes) and whose wav still exists."""
+    p = out_dir / "meta.json"
+    try:
+        old = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    except (OSError, json.JSONDecodeError):
+        old = {}
+    new_idx = {int(r["index"]) for r in results}
+    kept = [r for r in old.get("takes", []) if int(r["index"]) not in new_idx and (out_dir / r["file"]).exists()]
+    return sorted(kept + list(results), key=lambda r: int(r["index"]))
+
+
 def write_meta(out_dir: Path, job: dict, results: list[dict], extra: dict | None = None) -> Path:
     meta = {
         "version": SCRIPT_VERSION,
@@ -546,8 +559,10 @@ def main(argv: list[str] | None = None) -> int:
     print_download_plan(Path(ckpt), models)
 
     a.out.mkdir(parents=True, exist_ok=True)
-    for f in a.out.glob("take_*.wav"):
-        f.unlink()
+    only = a.only_set or {int(i) for i in job.get("only") or []}  # resume: only the missing takes
+    for t in job["takes"]:  # overwrite only the takes generated now; others are kept
+        if not only or int(t["index"]) in only:
+            (a.out / f"take_{int(t['index']):02d}.wav").unlink(missing_ok=True)
     t0 = time.monotonic()
     try:
         engine = AceStepEngine(a.project_root, models, vram, dtype)
@@ -555,9 +570,10 @@ def main(argv: list[str] | None = None) -> int:
         log(f"ERROR: {e}")
         write_meta(a.out, job, [], {"error": str(e)[:500], "gpu": gpu})
         return 1
-    results = run_job(job, a.out, engine, a.steps, a.only_set)
+    load_seconds = round(time.monotonic() - t0, 1)
+    results = run_job(job, a.out, engine, a.steps, only)
     ok = [r for r in results if r["status"] == "ok"]
-    write_meta(a.out, job, results, {"gpu": gpu, "vram_gb": round(vram, 1), "script_version": SCRIPT_VERSION,
+    write_meta(a.out, job, merge_results(a.out, results), {"load_seconds": load_seconds, "gpu": gpu, "vram_gb": round(vram, 1), "script_version": SCRIPT_VERSION,
                                      "dtype": engine.dtype or "acestep default",
                                      "vram_peak_gb": round(engine.max_vram_peak_gb, 2),
                                      "total_seconds": round(time.monotonic() - t0, 1)})

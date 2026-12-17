@@ -70,6 +70,44 @@ class Run:
     def lyrics_name_tamil(self) -> str:
         return self.read_json(self.lyrics_meta).get("name_tamil", "")
 
+    def missing_takes(self) -> list[int]:
+        """Take indices in job.json that have no wav yet (a batch stopped part-way)."""
+        job = self.read_json(self.job_file) if self.job_file.exists() else {}
+        return [int(t["index"]) for t in job.get("takes", [])
+                if not (self.takes_dir / f"take_{int(t['index']):02d}.wav").exists()]
+
+    # outputs that belong to one set of takes; archived before new takes are generated
+    OUTPUT_GLOBS = ("takes/take_*.wav", "takes/meta.json", "transcripts", "scores.csv", "scores.json",
+                    "final", "report.md", "lyric_timing.json")
+
+    def archive_outputs(self, replace: bool = False) -> Path | None:
+        """Move existing takes, transcripts, scores, final/ and report into archive/<timestamp>/
+        (replace=True deletes them instead). Returns the archive folder, or None if nothing existed."""
+        found = [f for g in self.OUTPUT_GLOBS for f in sorted(self.path.glob(g))]
+        if not found:
+            return None
+        dest = None
+        if not replace:
+            dest = self.path / "archive" / datetime.now().strftime("%Y%m%d-%H%M%S")
+            i = 1
+            while dest.exists():
+                i += 1
+                dest = dest.with_name(f"{dest.name.split('_')[0]}_{i}")
+            dest.mkdir(parents=True)
+        for f in found:
+            if replace:
+                shutil.rmtree(f) if f.is_dir() else f.unlink()
+                continue
+            target = dest / f.relative_to(self.path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(f), str(target))
+        st = self.state()
+        st.pop("verdict", None)
+        st.pop("ratings", None)
+        st.pop("picked", None)
+        self._save_state(st)
+        return dest
+
     def has_lyrics(self) -> bool:
         return any(p.exists() and p.read_text(encoding="utf-8").strip() for p in (self.lyrics_ta, self.lyrics_tanglish))
 
@@ -173,3 +211,27 @@ def list_runs() -> list[Run]:
 def latest_run() -> Run | None:
     runs = list_runs()
     return runs[-1] if runs else None
+
+
+def quote_path(p: Path | str) -> str:
+    """A path ready to paste into a terminal (quoted when it has spaces)."""
+    s = str(p)
+    return f'"{s}"' if (" " in s and not s.startswith('"')) else s
+
+
+def short_ref(run: Run) -> str:
+    """Shortest name that `open_run` resolves back to this run: the time part of the folder name
+    (e.g. 123731), else the full folder name, else the quoted path (run outside runs/)."""
+    name = run.name
+    cands = []
+    parts = name.split("_", 1)[0].split("-")
+    if len(parts) == 2 and parts[1].isdigit():
+        cands.append(parts[1])
+    cands.append(name)
+    for c in cands:
+        try:
+            if open_run(c).path.resolve() == run.path.resolve():
+                return c
+        except (FileNotFoundError, OSError):
+            continue
+    return quote_path(run.path)

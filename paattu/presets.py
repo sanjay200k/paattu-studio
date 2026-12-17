@@ -48,8 +48,6 @@ class Preset(BaseModel):
         for want in ("intro", "verse", "chorus"):
             if want in self.structure:
                 out.append(want)
-        if self.instrumental and not out:
-            out = self.structure[:3]
         if "outro" in self.structure:
             out.append("outro")
         return out or self.structure[:2]

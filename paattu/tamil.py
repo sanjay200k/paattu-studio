@@ -192,3 +192,57 @@ def transliterate_name(latin: str) -> list[str]:
     except Exception:
         pass
     return combos
+
+
+# --------------------------------------------------------------------------- Tamil -> Latin (scoring Tanglish)
+# Romanises Tamil script the way people type Tanglish (aa, ee, oo, zh, th...), so whisper's Tamil
+# transcript can be compared with Tanglish lyrics. Both sides then go through phonetic_key().
+_R_VOWELS = {"அ": "a", "ஆ": "aa", "இ": "i", "ஈ": "ee", "உ": "u", "ஊ": "oo", "எ": "e", "ஏ": "e",
+             "ஐ": "ai", "ஒ": "o", "ஓ": "o", "ஔ": "au", "ஃ": "h"}
+_R_SIGNS = {"ா": "aa", "ி": "i", "ீ": "ee", "ு": "u", "ூ": "oo", "ெ": "e", "ே": "e", "ை": "ai",
+            "ொ": "o", "ோ": "o", "ௌ": "au", "ௗ": "au"}
+_R_CONS = {"க": "k", "ங": "ng", "ச": "s", "ஞ": "nj", "ட": "d", "ண": "n", "த": "th", "ந": "n",
+           "ப": "p", "ம": "m", "ய": "y", "ர": "r", "ல": "l", "வ": "v", "ழ": "zh", "ள": "l", "ற": "r",
+           "ன": "n", "ஜ": "j", "ஷ": "sh", "ஸ": "s", "ஹ": "h"}
+
+
+def romanize(text: str) -> str:
+    """Tamil script -> Tanglish-style Latin (non-Tamil characters are kept)."""
+    chars = list(unicodedata.normalize("NFC", text))
+    out: list[str] = []
+    for i, ch in enumerate(chars):
+        nxt = chars[i + 1] if i + 1 < len(chars) else ""
+        if ch in _R_CONS:
+            out.append(_R_CONS[ch])
+            if nxt != PULLI and nxt not in _R_SIGNS:
+                out.append("a")  # inherent vowel
+        elif ch in _R_SIGNS:
+            out.append(_R_SIGNS[ch])
+        elif ch in _R_VOWELS:
+            out.append(_R_VOWELS[ch])
+        elif ch == PULLI or ZW.match(ch):
+            continue
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+_KEY_DIGRAPHS = (("zh", "l"), ("th", "t"), ("dh", "t"), ("ch", "s"), ("sh", "s"), ("ph", "p"),
+                 ("kh", "k"), ("gh", "k"), ("bh", "p"))
+_KEY_LETTERS = str.maketrans({"g": "k", "d": "t", "b": "p", "w": "v", "c": "k", "q": "k", "z": "s",
+                              "f": "p", "x": "k"})
+
+
+def phonetic_key(word: str) -> str:
+    """Rough sound key for Latin text: voiced/unvoiced pairs merged, digraphs simplified,
+    repeated letters collapsed (aa -> a). Used only for fuzzy matching, never shown."""
+    w = re.sub(r"[^a-z]", "", word.lower())
+    for a, b in _KEY_DIGRAPHS:
+        w = w.replace(a, b)
+    w = w.translate(_KEY_LETTERS)
+    return re.sub(r"(.)\1+", r"\1", w)
+
+
+def latin_keys(text: str) -> list[str]:
+    """Tokens of any-script text as phonetic keys (Tamil script is romanised first)."""
+    return [k for k in (phonetic_key(romanize(t)) for t in tokens(text)) if k]

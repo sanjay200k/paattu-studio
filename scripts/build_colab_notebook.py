@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NB_PATH = ROOT / "notebooks" / "acestep_colab.ipynb"
 SCRIPT_PATH = ROOT / "notebooks" / "colab_generate.py"
 GITHUB_REPO = "sanjay200k/paattu-studio"
-GITHUB_BRANCH = "rebuild-v0.1"
+GITHUB_BRANCHES = ("main", "rebuild-v0.1")  # tried in this order, then the embedded copy
 EMBEDDED_PATH = "/content/colab_generate_embedded.py"
 
 # Section titles, in order (tests check these)
@@ -42,7 +42,7 @@ weights. Cell 2 can keep them on Google Drive so the next session skips that dow
 Free Colab limits: sessions stop after about 90 min idle or 12 h total, and the daily GPU
 quota varies. If you get "cannot connect to GPU", try again later. ACE-Step 1.5 is MIT
 licensed, and its outputs may be used commercially.
-Source: https://github.com/{GITHUB_REPO} (branch `{GITHUB_BRANCH}`)"""
+Source: https://github.com/{GITHUB_REPO} (branch `{GITHUB_BRANCHES[0]}`)"""
 
 CHECK = """import subprocess, sys, shutil
 print('Kernel Python', sys.version.split()[0])
@@ -134,17 +134,22 @@ print('caption: ', job['caption'])"""
 EMBED_HEADER = f"%%writefile {EMBEDDED_PATH}\n"
 
 FETCH = f"""import shutil, urllib.request
-URL = 'https://raw.githubusercontent.com/{GITHUB_REPO}/{GITHUB_BRANCH}/notebooks/colab_generate.py'
+BRANCHES = {list(GITHUB_BRANCHES)!r}  # first one that answers wins; else the embedded copy below
 SCRIPT = '/content/colab_generate.py'
-try:
-    code = urllib.request.urlopen(URL, timeout=20).read().decode('utf-8')
-    if 'def run_job' not in code:
-        raise ValueError('unexpected content')
-    open(SCRIPT, 'w').write(code)
-    print('using colab_generate.py from GitHub:', URL)
-except Exception as e:
+for branch in BRANCHES:
+    URL = f'https://raw.githubusercontent.com/{GITHUB_REPO}/{{branch}}/notebooks/colab_generate.py'
+    try:
+        code = urllib.request.urlopen(URL, timeout=20).read().decode('utf-8')
+        if 'def run_job' not in code:
+            raise ValueError('unexpected content')
+        open(SCRIPT, 'w').write(code)
+        print('using colab_generate.py from GitHub branch', branch, ':', URL)
+        break
+    except Exception as e:
+        print(f'GitHub branch {{branch}} failed ({{e}})')
+else:
     shutil.copy('{EMBEDDED_PATH}', SCRIPT)
-    print(f'GitHub fetch failed ({{e}}); using the copy embedded in this notebook')"""
+    print('using the copy embedded in this notebook')"""
 
 GENERATE = """import os, subprocess
 PY = open('/content/paattu_python.txt').read().strip()

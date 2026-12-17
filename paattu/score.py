@@ -18,10 +18,19 @@ SPEECH_KEYS = ("recall", "name")
 
 
 # --------------------------------------------------------------------------- pure maths
-def word_recall(lyrics: str, transcript: str, threshold: int = 75) -> float:
-    """Share of sung lyric words that fuzzy-match some transcript word (0..1)."""
-    words = tokens_for_match(lyrics)
-    heard = tokens_for_match(transcript)
+def word_recall(lyrics: str, transcript: str, threshold: int = 75, mode: str = "tamil") -> float:
+    """Share of sung lyric words that fuzzy-match some transcript word (0..1).
+
+    mode "tamil": Tamil-script lyrics vs whisper's Tamil transcript.
+    mode "latin": Tanglish lyrics vs the transcript romanised to Latin (both as phonetic keys).
+    """
+    if mode == "latin":
+        words = [tamil.phonetic_key(w) for w in tokens_for_match(lyrics)]
+        words = [w for w in words if w]
+        heard = tamil.latin_keys("\n".join(tamil.lyric_lines(transcript)) or transcript)
+    else:
+        words = tokens_for_match(lyrics)
+        heard = tokens_for_match(transcript)
     if not words:
         return 0.0
     if not heard:
@@ -39,7 +48,12 @@ def tokens_for_match(text: str) -> list[str]:
 
 def name_heard(transcript: str, names: list[str], threshold: int = 80) -> bool:
     heard = tamil.tokens(transcript)
+    heard_keys = tamil.latin_keys(transcript)
     for n in names:
+        # sound-alike in Latin: catches "Priya" in Tanglish briefs vs பிரியா / ப்ரியா in the transcript
+        for part in tamil.latin_keys(n):
+            if len(part) >= 3 and process.extractOne(part, heard_keys, scorer=fuzz.ratio, score_cutoff=max(threshold, 85)):
+                return True
         n = tamil.normalize(n)
         if not n:
             continue
@@ -113,10 +127,23 @@ def transcribe(path: Path, language: str = "ta", initial_prompt: str | None = No
     return {"language": info.language, "text": " ".join(texts), "words": words}
 
 
+def audio_sha1(path: Path) -> str:
+    """sha1 of the file bytes: a regenerated take gets a new hash, so old transcripts never match."""
+    import hashlib  # noqa: PLC0415
+
+    h = hashlib.sha1()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def transcript_path(run, take: Path) -> Path:
+    """transcripts/<sha1 of the wav>_<whisper size>.json (cache key = audio content, not file name)."""
     d = run.path / "transcripts"
     d.mkdir(exist_ok=True)
-    return d / f"{take.stem}.json"
+    size = config.whisper_settings()[0]
+    return d / f"{audio_sha1(take)[:16]}_{size}.json"
 
 
 def get_transcript(run, take: Path, prompt: str | None = None, force: bool = False) -> dict:
@@ -124,6 +151,7 @@ def get_transcript(run, take: Path, prompt: str | None = None, force: bool = Fal
     if p.exists() and not force:
         return json.loads(p.read_text(encoding="utf-8"))
     t = transcribe(take, initial_prompt=prompt)
+    t = {"take": take.name, "sha1": p.stem.split("_")[0], "model": p.stem.split("_", 1)[1], **t}
     p.write_text(json.dumps(t, ensure_ascii=False, indent=1), encoding="utf-8")
     return t
 
@@ -139,6 +167,7 @@ class TakeScore:
     name_heard: bool | None = None
     script: str = ""
     seed: int | None = None
+    recall_mode: str = ""   # "tamil" (Tamil script) or "latin" (Tanglish-only run, romanised transcript)
     transcript: str = field(default="", repr=False)
 
     def row(self) -> dict:
@@ -146,6 +175,7 @@ class TakeScore:
         return {
             "take": self.take, "total": self.total, "seed": self.seed, "script": self.script,
             "recall": None if self.recall is None else round(self.recall, 3),
+            "recall_mode": self.recall_mode or None,
             "name_heard": self.name_heard, "lufs": m.get("lufs"), "true_peak": m.get("true_peak"),
             "clip_ratio": m.get("clip_ratio"), "max_inner_silence": m.get("max_inner_silence"),
             "duration": m.get("duration"),
@@ -155,7 +185,7 @@ class TakeScore:
 
 def score_audio(path: Path, target_seconds: float, instrumental: bool, lyrics: str = "",
                 transcript: str = "", names: list[str] | None = None,
-                metrics: AudioMetrics | None = None) -> TakeScore:
+                metrics: AudioMetrics | None = None, mode: str = "tamil") -> TakeScore:
     m = metrics or analyze(path)
     sub = {
         "loudness": loudness_score(m.lufs),
@@ -165,12 +195,13 @@ def score_audio(path: Path, target_seconds: float, instrumental: bool, lyrics: s
     }
     rec = heard = None
     if not instrumental:
-        rec = word_recall(lyrics, transcript)
+        rec = word_recall(lyrics, transcript, mode=mode)
         heard = name_heard(transcript, names or [])
         sub["recall"] = rec
         sub["name"] = 1.0 if heard else 0.0
     return TakeScore(take=path.stem, total=weighted_total(sub, instrumental), sub=sub, metrics=m.to_dict(),
-                     recall=rec, name_heard=heard, transcript=transcript)
+                     recall=rec, name_heard=heard, transcript=transcript,
+                     recall_mode="" if instrumental else mode)
 
 
 def score_run(run, progress=None) -> list[TakeScore]:
@@ -181,6 +212,9 @@ def score_run(run, progress=None) -> list[TakeScore]:
     job = run.read_json(run.job_file)
     by_index = {t["index"]: t for t in job.get("takes", [])}
     lyrics_ta = run.lyrics_ta.read_text(encoding="utf-8") if run.lyrics_ta.exists() else ""
+    mode = "tamil"
+    if not lyrics_ta.strip() and run.lyrics_tanglish.exists():  # Tanglish-only run
+        lyrics_ta, mode = run.lyrics_tanglish.read_text(encoding="utf-8"), "latin"
     names = [n for n in (brief.recipient_name, brief.tamil_name, run.lyrics_name_tamil()) if n]
     results = []
     for take in takes:
@@ -190,7 +224,7 @@ def score_run(run, progress=None) -> list[TakeScore]:
         if not brief.instrumental:
             # no lyric initial_prompt on purpose: it would bias whisper and inflate recall
             transcript = get_transcript(run, take)["text"]
-        s = score_audio(take, brief.target_seconds, brief.instrumental, lyrics_ta, transcript, names)
+        s = score_audio(take, brief.target_seconds, brief.instrumental, lyrics_ta, transcript, names, mode=mode)
         idx = int(take.stem.split("_")[-1])
         if idx in by_index:
             s.seed, s.script = by_index[idx].get("seed"), by_index[idx].get("script", "")

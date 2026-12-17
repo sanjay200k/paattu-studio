@@ -1,8 +1,8 @@
-# OPTIONAL - large downloads (>2 GB). Only for the local ACE-Step backend and demucs stems.
-# 1) CUDA torch first (pick the index for your driver, see README):
-#      .venv\Scripts\pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
-# 2) ACE-Step 1.5 (MIT) from source - models (~10 GB) download on first use:
-#      git clone https://github.com/ACE-Step/ACE-Step-1.5.git ..\ACE-Step-1.5
-#      .venv\Scripts\pip install -e ..\ACE-Step-1.5
-# 3) Then this file:
+# OPTIONAL extras for paattu's own .venv. Only demucs (vocal/music stems for `pick --stems`) goes here.
+# It pulls in a CPU torch build (a download of over 2 GB):
+#      .venv\Scripts\pip install -r requirements-gpu.txt
+#
+# Do NOT install ACE-Step or CUDA torch into .venv. Music generation runs in the separate
+# acestep-venv (ACE-Step 1.5 + torch 2.7.1+cu128), started as its own process by the `local`
+# backend. Setup steps: docs/04_SETUP_AND_CONFIG.md ("Local GPU setup").
 demucs==4.0.1

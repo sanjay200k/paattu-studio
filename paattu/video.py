@@ -57,13 +57,19 @@ class TimedLine:
 
 
 def align_lines(lines: list[str], words: list[dict], total: float, min_score: float = 50.0,
-                search: int = 60) -> list[tuple[float, float, bool]]:
-    """Monotonic fuzzy alignment of lyric lines to whisper words -> [(start, end, matched)]."""
+                search: int = 60, latin: bool = False) -> list[tuple[float, float, bool]]:
+    """Monotonic fuzzy alignment of lyric lines to whisper words -> [(start, end, matched)].
+
+    latin=True: the lines are Tanglish; both sides are compared as Latin phonetic keys
+    (whisper's Tamil words are romanised first)."""
     spans: list[tuple[float, float, bool] | None] = []
-    norm_words = [tamil.normalize(w["word"]) for w in words]
+    if latin:
+        norm_words = [" ".join(tamil.latin_keys(w["word"])) for w in words]
+    else:
+        norm_words = [tamil.normalize(w["word"]) for w in words]
     p = 0
     for line in lines:
-        toks = tamil.tokens(line)
+        toks = tamil.latin_keys(line) if latin else tamil.tokens(line)
         k = max(1, len(toks))
         target = " ".join(toks)
         best, best_j = 0.0, -1
@@ -114,13 +120,15 @@ def _fill_gaps(spans: list, total: float) -> list[tuple[float, float, bool]]:
 
 
 def build_timed_lines(main_text: str, sub_text: str, words: list[dict], total: float,
-                      offset: float = 0.0) -> list[TimedLine]:
+                      offset: float = 0.0, latin: bool | None = None) -> list[TimedLine]:
     main = tamil.lyric_lines(main_text)
     sub = tamil.lyric_lines(sub_text) if sub_text else []
     if len(sub) != len(main):
         sub = [""] * len(main)
     shifted = [{**w, "start": w["start"] - offset, "end": w["end"] - offset} for w in words]
-    spans = align_lines(main, shifted, total)
+    if latin is None:  # Tanglish main lines: align in Latin
+        latin = not tamil.has_tamil(main_text)
+    spans = align_lines(main, shifted, total, latin=latin)
     lead = 0.15  # show a line slightly before it is sung
     out = []
     for i, (line, s2, (st, en, m)) in enumerate(zip(main, sub, spans)):
@@ -208,33 +216,15 @@ def render_video(audio: Path, ass_file: Path, out: Path, size: tuple[int, int], 
 
 def render_videos(run, take_n: int, audio: Path, background: Path | None = None,
                   formats: tuple[str, ...] = ("9x16", "16x9")) -> list[Path]:
-    from .audio import analyze  # noqa: PLC0415
-    from .score import get_transcript  # noqa: PLC0415
-
     ensure_font()
     brief = run.brief()
     total = duration(audio)
     meta = run.read_json(run.lyrics_meta)
     title = meta.get("title") or brief.title or ""
     lines: list[TimedLine] = []
-    if not brief.instrumental and run.lyrics_ta.exists():
-        take = run.take(take_n)
-        words = get_transcript(run, take)["words"]
-        # final.wav had its leading silence trimmed: shift whisper times by that amount
-        offset = max(0.0, analyze(take).lead_silence - 0.05)
-        ta = run.lyrics_ta.read_text(encoding="utf-8")
-        tl = run.lyrics_tanglish.read_text(encoding="utf-8") if run.lyrics_tanglish.exists() else ""
-        if brief.language == "tanglish" and tl:
-            main, sub = tl, ""
-        elif brief.language == "tamil":
-            main, sub = ta, ""
-        else:
-            main, sub = ta, tl
-        lines = build_timed_lines(main, sub, words, total, offset)
-        matched = sum(l.matched for l in lines)
-        run.write_json(run.path / "lyric_timing.json",
-                       [{"text": l.text, "start": l.start, "end": l.end, "matched": l.matched} for l in lines])
-        if lines and matched == 0:
+    if not brief.instrumental and run.has_lyrics():
+        lines = timed_lines_for(run, take_n, total, brief)
+        if lines and not any(l.matched for l in lines):
             print("note: no lyric line matched the transcript; lines are spread evenly")
     out = []
     for fmt in formats:
@@ -243,3 +233,40 @@ def render_videos(run, take_n: int, audio: Path, background: Path | None = None,
         ass.write_text(build_ass(lines, size, title, total), encoding="utf-8")
         out.append(render_video(audio, ass, run.final_dir / f"video_{fmt}.mp4", size, background))
     return out
+
+
+def lyric_texts(run, brief) -> tuple[str, str]:
+    """(main, sub) lyric text for subtitles. Works with only Tamil, only Tanglish, or both."""
+    ta = run.lyrics_ta.read_text(encoding="utf-8") if run.lyrics_ta.exists() else ""
+    tl = run.lyrics_tanglish.read_text(encoding="utf-8") if run.lyrics_tanglish.exists() else ""
+    if not ta.strip():
+        return tl, ""
+    if brief.language == "tanglish" and tl.strip():
+        return tl, ""
+    if brief.language == "tamil" or not tl.strip():
+        return ta, ""
+    return ta, tl
+
+
+def timed_lines_for(run, take_n: int, total: float, brief=None) -> list[TimedLine]:
+    """Lyric lines timed against the take's whisper words. Cached in lyric_timing.json, keyed by
+    the take's audio hash (a regenerated take never reuses old timing)."""
+    from .audio import analyze  # noqa: PLC0415
+    from .score import audio_sha1, get_transcript  # noqa: PLC0415
+
+    brief = brief or run.brief()
+    take = run.take(take_n)
+    sha = audio_sha1(take)
+    cache = run.path / "lyric_timing.json"
+    main, sub = lyric_texts(run, brief)
+    data = run.read_json(cache) if cache.exists() else {}
+    if isinstance(data, dict) and data.get("take_sha1") == sha and data.get("main") == main and \
+            abs(float(data.get("total", -1)) - total) < 0.05:
+        return [TimedLine(l["text"], l.get("sub", ""), l["start"], l["end"], l["matched"]) for l in data["lines"]]
+    words = get_transcript(run, take)["words"]
+    # final.wav had its leading silence trimmed: shift whisper times by that amount
+    offset = max(0.0, analyze(take).lead_silence - 0.05)
+    lines = build_timed_lines(main, sub, words, total, offset)
+    run.write_json(cache, {"take": take.name, "take_sha1": sha, "total": total, "main": main, "lines": [
+        {"text": l.text, "sub": l.sub, "start": l.start, "end": l.end, "matched": l.matched} for l in lines]})
+    return lines
