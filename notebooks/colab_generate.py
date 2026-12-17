@@ -12,6 +12,11 @@ job: each take walks a fallback ladder (fewer steps -> shorter duration -> offlo
 smaller model) and is skipped, with the reason logged in meta.json, if nothing works.
 Exit code 0 if at least one take was generated, 1 otherwise.
 
+  * as a persistent worker (`python -m paattu server start`): `--serve DIR` keeps the model loaded
+    and takes requests from a folder queue, so only the first job pays the model-load time.
+    DIR/server.json (state + heartbeat), queue/<id>.json -> running/ -> done/<id>.json,
+    logs/<id>.log, and the flag files DIR/stop and DIR/cancel/<id>.
+
 This file is stdlib-only at import time (torch/acestep are imported lazily) so it can be tested
 without a GPU. Keep it in sync with the embedded copy in notebooks/acestep_colab.ipynb by running
 `python scripts/build_colab_notebook.py` (a test checks this).
@@ -24,12 +29,13 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 import zipfile
 from datetime import datetime
 from pathlib import Path
 
-SCRIPT_VERSION = 4
+SCRIPT_VERSION = 5
 XL_MODEL = "acestep-v15-xl-turbo"
 TURBO_MODEL = "acestep-v15-turbo"
 DEFAULT_MODEL = XL_MODEL
@@ -50,8 +56,17 @@ class JobError(ValueError):
     pass
 
 
+_LOG_SINK = None  # serve mode: the current request's log file (logs/<id>.log)
+
+
 def log(msg: str) -> None:
     print(msg, flush=True)
+    if _LOG_SINK is not None:
+        try:
+            _LOG_SINK.write(msg + "\n")
+            _LOG_SINK.flush()
+        except (OSError, ValueError):
+            pass
 
 
 # --------------------------------------------------------------------------- arguments / job
@@ -72,10 +87,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--vram-gb", type=float, default=0.0, help="pretend the GPU has this much VRAM (testing)")
     ap.add_argument("--dry-run", action="store_true", help="validate job and print the plan, no generation")
     ap.add_argument("--probe", action="store_true", help="print a JSON health report (torch, GPU, acestep) and exit")
+    ap.add_argument("--serve", type=Path, default=None, help="run as a persistent worker on this queue folder")
+    ap.add_argument("--idle-minutes", type=float, default=120.0,
+                    help="serve: stop after this many idle minutes to free RAM/VRAM (0 = never)")
     a = ap.parse_args(argv)
     a.zip_path = Path(a.zip_path) if a.zip_path else None
     a.only_set = {int(x) for x in a.only.split(",") if x.strip()} if a.only else set()
-    if not a.probe and a.job is None:
+    if not a.probe and a.serve is None and a.job is None:
         ap.error("job.json path is required")
     return a
 
@@ -87,6 +105,10 @@ def load_job(path: Path) -> dict:
         raise JobError(f"job file not found: {path}") from None
     except json.JSONDecodeError as e:
         raise JobError(f"{path} is not valid JSON: {e}") from None
+    return validate_job(job, str(path))
+
+
+def validate_job(job, path: str = "job") -> dict:
     if not isinstance(job, dict):
         raise JobError(f"{path}: expected a JSON object")
     missing = [k for k in REQUIRED_JOB_KEYS if k not in job]
@@ -225,7 +247,7 @@ def zip_takes(out_dir: Path, zip_path: Path, job_path: Path | None = None) -> Pa
 
 # --------------------------------------------------------------------------- generation loop
 def run_job(job: dict, out_dir: Path, engine, steps_override: int = 0, only: set[int] | None = None,
-            clock=time.monotonic) -> list[dict]:
+            clock=time.monotonic, cancelled=None) -> list[dict]:
     """Generate every take with `engine`. Never raises for a single take.
 
     engine.model: current model name
@@ -244,6 +266,9 @@ def run_job(job: dict, out_dir: Path, engine, steps_override: int = 0, only: set
     results: list[dict] = []
     n = len(takes)
     for k, take in enumerate(takes, 1):
+        if cancelled is not None and cancelled():
+            log(f"cancelled before take {k}/{n}")
+            break
         idx = int(take["index"])
         rec = {"index": idx, "seed": int(take["seed"]), "script": take.get("script", ""),
                "file": f"take_{idx:02d}.wav", "status": "failed", "fallbacks": []}
@@ -524,11 +549,187 @@ def print_download_plan(ckpt_dir: Path, models: list[str]) -> None:
             f"at 20 MB/s, faster on Colab); cached for re-runs")
 
 
+# --------------------------------------------------------------------------- persistent worker
+SERVER_HEARTBEAT_S = 5.0
+SERVER_DIRS = ("queue", "running", "done", "logs", "cancel")
+
+
+def _write_json_atomic(path: Path, data: dict, tries: int = 20) -> None:
+    """Write via a temp file + rename. On Windows the rename fails while another process has the
+    file open (the client reading server.json), so retry briefly."""
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    for i in range(tries):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.05)
+
+
+def clear_takes(out: Path, job: dict, only: set[int]) -> None:
+    """Delete only the take files generated now; other takes (resume --only) are kept."""
+    for t in job["takes"]:
+        if not only or int(t["index"]) in only:
+            (out / f"take_{int(t['index']):02d}.wav").unlink(missing_ok=True)
+
+
+def serve_request(req: dict, rid: str, root: Path, state: dict, make_engine, gpu: str, vram: float,
+                  dtype: str, set_status, clock=time.monotonic) -> dict:
+    """Run one queued request with the loaded engine (loaded / reloaded only when the model differs)."""
+    global _LOG_SINK
+    with open(root / "logs" / f"{rid}.log", "w", encoding="utf-8") as lf:
+        _LOG_SINK = lf
+        try:
+            job = validate_job(req.get("job"), f"request {rid}")
+            out = Path(req["out_dir"])
+            only = {int(i) for i in (req.get("only") or job.get("only") or [])}
+            steps = int(req.get("steps") or 0)
+            models = model_plan(req.get("model") or job.get("model", ""), vram)
+            log(f"job {job['run']}: {len(job['takes'])} takes, {job['duration']} s, {job['bpm']} bpm, "
+                f"steps {steps or job.get('inference_steps', 8)} (server)")
+            load_seconds = 0.0
+            if state.get("key") != (models[0], dtype) or state.get("engine") is None:
+                set_status(state="loading", current=rid, model=models[0])
+                state["engine"] = state["key"] = None
+                gc.collect()
+                t0 = clock()
+                state["engine"] = make_engine(models, vram, dtype)
+                state["key"] = (models[0], dtype)
+                load_seconds = round(clock() - t0, 1)
+            else:
+                log(f"model {state['engine'].model} already loaded: no load time")
+            engine = state["engine"]
+            if hasattr(engine, "max_vram_peak_gb"):
+                engine.max_vram_peak_gb = 0.0
+            set_status(state="busy", current=rid, model=engine.model)
+            out.mkdir(parents=True, exist_ok=True)
+            clear_takes(out, job, only)
+            t0 = clock()
+            cancel_flag = root / "cancel" / rid
+            results = run_job(job, out, engine, steps, only, clock=clock, cancelled=cancel_flag.exists)
+            ok = [r for r in results if r["status"] == "ok"]
+            peak = float(getattr(engine, "max_vram_peak_gb", 0.0) or 0.0)
+            write_meta(out, job, merge_results(out, results), {
+                "load_seconds": load_seconds, "gpu": gpu, "vram_gb": round(vram, 1), "script_version": SCRIPT_VERSION,
+                "dtype": getattr(engine, "dtype", "") or "acestep default", "vram_peak_gb": round(peak, 2),
+                "total_seconds": round(clock() - t0 + load_seconds, 1), "server": True})
+            log(f"{len(ok)}/{len(results)} takes generated in {(clock() - t0) / 60:.1f} min, VRAM peak {peak:.1f} GB")
+            status = "cancelled" if cancel_flag.exists() else "done"
+            cancel_flag.unlink(missing_ok=True)
+            return {"id": rid, "status": status, "ok": len(ok), "failed": len(results) - len(ok),
+                    "load_seconds": load_seconds, "out_dir": str(out)}
+        except Exception as e:  # noqa: BLE001 - a bad request must not kill the worker
+            log(f"ERROR: {type(e).__name__}: {str(e)[:500]}")
+            if state.get("engine") is None:
+                state["key"] = None
+            return {"id": rid, "status": "error", "error": f"{type(e).__name__}: {str(e)[:500]}"}
+        finally:
+            _LOG_SINK = None
+
+
+def serve(root: Path, make_engine, gpu: str = "", vram: float = 0.0, dtype: str = "", idle_minutes: float = 120.0,
+          poll: float = 1.0, clock=time.time, sleep=time.sleep, heartbeat: bool = True,
+          max_requests: int | None = None) -> int:
+    """Persistent worker loop. make_engine(models, vram, dtype) -> engine (see run_job)."""
+    root = Path(root)
+    for d in SERVER_DIRS:
+        (root / d).mkdir(parents=True, exist_ok=True)
+    (root / "stop").unlink(missing_ok=True)
+    for stale in (root / "running").glob("*.json"):  # a crashed worker's request: run it again
+        stale.replace(root / "queue" / stale.name)
+    lock = threading.Lock()
+    status = {"pid": os.getpid(), "state": "starting", "model": "", "dtype": dtype or "acestep default", "gpu": gpu,
+              "vram_gb": round(vram, 1), "started": datetime.now().isoformat(timespec="seconds"),
+              "started_ts": clock(), "heartbeat": clock(), "current": None, "served": 0,
+              "idle_minutes": idle_minutes, "script_version": SCRIPT_VERSION}
+
+    def set_status(**kw) -> None:
+        with lock:
+            status.update(kw)
+            status["heartbeat"] = clock()
+            try:
+                _write_json_atomic(root / "server.json", status)
+            except OSError as e:  # a status write must never break a job; the next beat retries
+                log(f"warning: could not update server.json: {e}")
+
+    stop_evt = threading.Event()
+    if heartbeat:
+        def beat() -> None:
+            while not stop_evt.wait(SERVER_HEARTBEAT_S):
+                set_status()
+        threading.Thread(target=beat, daemon=True).start()
+    state: dict = {"engine": None, "key": None}
+    last_active = clock()
+    set_status(state="idle")
+    log(f"server ready in {root} (pid {os.getpid()}); idle stop after "
+        f"{idle_minutes:g} min" if idle_minutes else f"server ready in {root} (pid {os.getpid()}); no idle stop")
+    try:
+        while True:
+            if (root / "stop").exists():
+                log("stop requested")
+                break
+            reqs = sorted((root / "queue").glob("*.json"), key=lambda q: (q.stat().st_mtime, q.name))
+            if not reqs:
+                if idle_minutes and clock() - last_active > idle_minutes * 60:
+                    log(f"idle for {idle_minutes:g} min: stopping to free memory")
+                    break
+                sleep(poll)
+                continue
+            q = reqs[0]
+            rid = q.stem
+            running = root / "running" / q.name
+            try:
+                q.replace(running)
+                req = json.loads(running.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as e:
+                _write_json_atomic(root / "done" / q.name, {"id": rid, "status": "error", "error": f"bad request: {e}"})
+                running.unlink(missing_ok=True)
+                continue
+            log(f"request {rid}: {req.get('job', {}).get('run', '?')}")
+            result = serve_request(req, rid, root, state, make_engine, gpu, vram, dtype, set_status)
+            result["finished"] = datetime.now().isoformat(timespec="seconds")
+            _write_json_atomic(root / "done" / q.name, result)
+            running.unlink(missing_ok=True)
+            last_active = clock()
+            set_status(state="idle", current=None, served=status["served"] + 1,
+                       model=getattr(state.get("engine"), "model", "") or "")
+            if max_requests and status["served"] >= max_requests:
+                break
+    finally:
+        stop_evt.set()
+        set_status(state="stopped", current=None)
+        (root / "stop").unlink(missing_ok=True)
+        state["engine"] = None
+    return 0
+
+
+def main_serve(a) -> int:
+    gpu, vram, major = gpu_info()
+    vram = a.vram_gb or vram
+    if not gpu:
+        log("ERROR: no CUDA GPU visible to torch; the server needs the GPU")
+        return 2
+    dtype = choose_dtype(a.dtype, major)
+    setup_cache(a.cache)
+
+    def make_engine(models, vram_gb, dt):
+        return AceStepEngine(a.project_root, models, vram_gb, dt)
+
+    log(f"GPU: {gpu} {vram:.1f} GB (compute {major}.x), dtype {dtype or 'acestep default'}")
+    return serve(a.serve, make_engine, gpu, vram, dtype, a.idle_minutes)
+
+
 def main(argv: list[str] | None = None) -> int:
     a = parse_args(argv)
     if a.probe:
         print(json.dumps(probe()), flush=True)
         return 0
+    if a.serve is not None:
+        return main_serve(a)
     try:
         job = load_job(a.job)
     except JobError as e:
@@ -560,9 +761,7 @@ def main(argv: list[str] | None = None) -> int:
 
     a.out.mkdir(parents=True, exist_ok=True)
     only = a.only_set or {int(i) for i in job.get("only") or []}  # resume: only the missing takes
-    for t in job["takes"]:  # overwrite only the takes generated now; others are kept
-        if not only or int(t["index"]) in only:
-            (a.out / f"take_{int(t['index']):02d}.wav").unlink(missing_ok=True)
+    clear_takes(a.out, job, only)  # overwrite only the takes generated now; others are kept
     t0 = time.monotonic()
     try:
         engine = AceStepEngine(a.project_root, models, vram, dtype)

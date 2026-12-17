@@ -322,14 +322,33 @@ class LocalBackend:
         cached = "model cached" if model_cached() else "model downloads on first run (~10 GB)"
         return True, f"{gpu.name} {gpu.vram_mb} MB, venv {py.parent.parent.name}, {cached}"
 
+    use_server: bool = True   # send the job to a running `paattu server` (model stays loaded)
+
     def generate(self, job: dict, out_dir: Path) -> list[Path]:
         ok, why = self.available()
         if not ok:
             raise GenerationError(why)
         out_dir.mkdir(parents=True, exist_ok=True)
+        log_file = self.log_file or (out_dir.parent / "local_generate.log")
+        from . import server  # noqa: PLC0415
+
+        if self.use_server and server.is_running():
+            rc, tail = self._generate_via_server(job, out_dir, log_file)
+        else:
+            rc, tail = self._generate_subprocess(job, out_dir, log_file)
+        return self._finish(job, out_dir, log_file, rc, tail)
+
+    def _keep(self, line: str, lf, tail: list[str]) -> list[str]:
+        lf.write(line + "\n")
+        lf.flush()
+        s = line.rstrip()
+        if s.startswith(KEY_LINE_PREFIXES) or "takes generated" in s:
+            self.log(s)
+        return (tail + [s])[-25:]
+
+    def _generate_subprocess(self, job: dict, out_dir: Path, log_file: Path) -> tuple[int, list[str]]:
         job_path = out_dir / "_job.json"
         job_path.write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
-        log_file = self.log_file or (out_dir.parent / "local_generate.log")
         cmd = local_command(job_path, out_dir, steps=0)
         tail: list[str] = []
         with open(log_file, "w", encoding="utf-8") as lf:
@@ -340,28 +359,56 @@ class LocalBackend:
             try:
                 assert p.stdout is not None
                 for line in p.stdout:
-                    lf.write(line)
-                    lf.flush()
-                    s = line.rstrip()
-                    tail = (tail + [s])[-25:]
-                    if s.startswith(KEY_LINE_PREFIXES) or "takes generated" in s:
-                        self.log(s)
+                    tail = self._keep(line.rstrip("\n"), lf, tail)
                 rc = p.wait()
             except KeyboardInterrupt:
                 p.terminate()
                 raise
         job_path.unlink(missing_ok=True)
+        return rc, tail
+
+    def _generate_via_server(self, job: dict, out_dir: Path, log_file: Path) -> tuple[int, list[str]]:
+        from . import server  # noqa: PLC0415
+
+        self.log("server: sending the job to the running ACE-Step worker (no model load if it is warm)")
+        rid = server.submit(job, out_dir)
+        tail: list[str] = []
+        with open(log_file, "w", encoding="utf-8") as lf:
+            def on_line(line: str) -> None:
+                nonlocal tail
+                tail = self._keep(line, lf, tail)
+            try:
+                res = server.wait_done(rid, on_line=on_line)
+            except KeyboardInterrupt:
+                server.cancel(rid)
+                self.log("server: cancel requested; the worker stops after the current take")
+                raise
+            except server.ServerError as e:
+                raise GenerationError(str(e)) from e
+        if res.get("status") == "error":
+            tail.append(res.get("error", ""))
+        return (0 if res.get("ok") else 1), tail
+
+    def _finish(self, job: dict, out_dir: Path, log_file: Path, rc: int, tail: list[str]) -> list[Path]:
         meta_p = out_dir / "meta.json"
         meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.exists() else {}
+        only = {int(i) for i in job.get("only") or []}
+        try:
+            from .timings import record_meta  # noqa: PLC0415
+
+            if meta.get("generated", "") >= job.get("created", ""):  # this run's meta, not a stale one
+                record_meta(meta, only or {int(t["index"]) for t in job["takes"]})
+        except (OSError, ValueError, KeyError):
+            pass
         files = [out_dir / t["file"] for t in meta.get("takes", []) if (out_dir / t["file"]).exists()]
-        job["generation"] = {k: meta.get(k) for k in ("gpu", "vram_gb", "vram_peak_gb", "total_seconds")}
+        job["generation"] = {k: meta.get(k) for k in ("gpu", "vram_gb", "vram_peak_gb", "total_seconds", "load_seconds")}
+        job["generation"]["server"] = bool(meta.get("server"))
         job["generation"]["fallbacks"] = {f"take_{t['index']:02d}": t.get("fallbacks", [])
                                           for t in meta.get("takes", []) + meta.get("failed", []) if t.get("fallbacks")}
         job["generation"]["failed"] = [f"take_{t['index']:02d}: {t.get('error', '')}" for t in meta.get("failed", [])]
         if not files:
             raise GenerationError(f"local generation produced no takes (exit {rc}). Last log lines:\n"
                                   + "\n".join(tail[-12:]) + f"\nFull log: {log_file}")
-        only = {int(i) for i in job.get("only") or []}
         for f in files:  # 48 kHz 16-bit stereo like the other backends (only the takes made now)
             if only and int(f.stem.split("_")[-1]) not in only:
                 continue

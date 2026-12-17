@@ -196,3 +196,4 @@ def new_brief() -> None:
 
 # Commands for later milestones are registered from their own section below.
 from . import cli_pipeline  # noqa: E402,F401  (registers lyrics/generate/score/pick/make/space-info)
+from . import cli_speed  # noqa: E402,F401  (registers server/batch)

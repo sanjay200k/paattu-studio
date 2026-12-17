@@ -228,6 +228,16 @@ def announce_archive(run: Run, replace: bool) -> None:
         console.print("[yellow]Deleted the previous takes, transcripts, scores and final/ (--replace)[/]")
 
 
+def eta_line(job: dict, n_takes: int) -> str:
+    """'ETA ~ 14 min (load 7 + 2 x 3.5 min, from 5 past takes)' from model_cache/timings.json."""
+    from . import server, timings  # noqa: PLC0415
+
+    warm = server.is_idle()
+    est = timings.estimate(n_takes, float(job["duration"]), job.get("model", ""), int(job.get("inference_steps", 8)),
+                           with_load=not warm)
+    return timings.eta_text(est, server_warm=warm)
+
+
 def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed: int | None = None,
                 import_zip: Path | None = None, model: str = "", steps: int = 8, approved: bool = False,
                 override_qa: bool = False, show_text: bool = True, replace: bool = False,
@@ -296,6 +306,8 @@ def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed
     console.print(f"Caption: {escape(job['caption'])}", soft_wrap=True)
     console.print(f"Model {job.get('model')}; {n} take(s), seeds {job['base_seed']}..{job['base_seed'] + len(job['takes']) - 1}, "
                   f"{job['duration']} s, {job['bpm']} bpm")
+    if b.name == "local":
+        console.print(eta_line(job, n), soft_wrap=True)
     run.unmark_stages_from("generate")
     if b.name == "colab":
         gen.run_generation(run, job, b)
