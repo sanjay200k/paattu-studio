@@ -39,6 +39,22 @@ def quality_bar(row: dict, instrumental: bool, mastered: bool) -> list[tuple[str
     return checks
 
 
+def lenient_would_pass(row: dict) -> bool:
+    """Strict recall misses the bar but lenient matching (sound-alike letters) would clear it."""
+    st, le = row.get("recall"), row.get("recall_lenient")
+    return st is not None and le is not None and st < config.QB_MIN_RECALL <= le
+
+
+def _rating_cell(r: dict) -> str:
+    if r.get("rating") is None:
+        return "-"
+    parts = [f"{r['rating']:g}"]
+    c, o = r.get("rating_clarity"), r.get("rating_overall")
+    if c is not None or o is not None:
+        parts.append(f"(c{c if c is not None else '-'}/o{o if o is not None else '-'})")
+    return " ".join(parts)
+
+
 def verdict(checks) -> bool:
     return all(ok is not False for _, _, ok in checks) and any(ok for _, _, ok in checks)
 
@@ -52,6 +68,8 @@ def save_verdict(run, stage: str, take: str | None, checks, row: dict | None = N
     row = row or {}
     v = {"stage": stage, "pass": verdict(checks), "take": take, "checks": checks_json(checks),
          "recall_strict": row.get("recall"), "recall_lenient": row.get("recall_lenient"),
+         "lenient_would_pass": lenient_would_pass(row) and not verdict(checks),
+         "rating": row.get("rating"),
          "at": datetime.now().isoformat(timespec="seconds")}
     run.set_flag("verdict", v)
     return v
@@ -121,37 +139,48 @@ def write_report(run, scores: list[dict], final: dict | None = None, picked: str
     if scores and "take" in scores[0] and "total" in scores[0]:
         annotate_scores(run, scores, brief.instrumental)
     if scores:
-        hdr = ["take", "total", "seed", "script", "recall", "name", "LUFS", "TP dBTP", "max silence s", "dur s", "bar (pre-master)"]
+        hdr = ["take", "you", "total", "seed", "script", "recall strict", "recall lenient", "name", "LUFS", "TP dBTP",
+               "max silence s", "dur s", "bar (pre-master)"]
         lines.append("| " + " | ".join(hdr) + " |")
         lines.append("|" + "---|" * len(hdr))
         for r in scores:
             ok = verdict(quality_bar(r, brief.instrumental, mastered=False))
             lines.append("| " + " | ".join([
-                r["take"], _fmt(r["total"], 1), _fmt(r.get("seed")), r.get("script") or "-",
-                "-" if r.get("recall") is None else f"{r['recall']:.0%}", _fmt(r.get("name_heard")),
+                r["take"], _rating_cell(r), _fmt(r["total"], 1), _fmt(r.get("seed")), r.get("script") or "-",
+                "-" if r.get("recall") is None else f"{r['recall']:.0%}",
+                "-" if r.get("recall_lenient") is None else f"{r['recall_lenient']:.0%}", _fmt(r.get("name_heard")),
                 _fmt(r.get("lufs"), 1), _fmt(r.get("true_peak"), 1), _fmt(r.get("max_inner_silence"), 1),
                 _fmt(r.get("duration"), 1), "PASS" if ok else "FAIL",
             ]) + " |")
-        lines += ["", "_Pre-master bar ignores loudness/peak (fixed in post)._"]
+        lines += ["", "_Pre-master bar ignores loudness/peak (fixed in post). The bar uses strict recall; "
+                  "lenient recall forgives sound-alike letters (ள/ழ/ல, ண/ந/ன, ற/ர, long/short vowels) and is used "
+                  "for ranking. \"you\" = your rating from `python -m paattu listen` (rated takes rank first)._"]
     overall = None
     if final and picked:
         take_row = next((r for r in scores if r["take"] == picked), {})
         merged = {**final, "recall": take_row.get("recall"), "name_heard": take_row.get("name_heard")}
         checks = quality_bar(merged, brief.instrumental, mastered=True)
-        overall = save_verdict(run, "final", picked, checks, take_row)["pass"]
+        v = save_verdict(run, "final", picked, checks, take_row)
+        overall = v["pass"]
         lines += ["", f"## Final master ({picked})", "", "| check | value | result |", "|---|---|---|"]
         for name, val, ok in checks:
             lines.append(f"| {name} | {val} | {'n/a' if ok is None else ('PASS' if ok else 'FAIL')} |")
         lines += ["", f"## Overall: **{'PASS' if overall else 'FAIL'}**"]
+        if v["lenient_would_pass"]:
+            lines.append(f"_Would pass with lenient matching ({take_row['recall_lenient']:.0%} lenient vs "
+                         f"{take_row['recall']:.0%} strict): the misses are mostly sound-alike letters._")
         files = sorted(p.name for p in run.final_dir.glob("*")) if run.final_dir.exists() else []
         if files:
             lines += ["", "Files in `final/`: " + ", ".join(files)]
     elif scores:
         best = scores[0]
-        ok = save_verdict(run, "pre-master", best["take"], quality_bar(best, brief.instrumental, mastered=False),
-                          best)["pass"]
+        v = save_verdict(run, "pre-master", best["take"], quality_bar(best, brief.instrumental, mastered=False), best)
+        ok = v["pass"]
         lines += ["", f"## Status: best take {best['take']} is **{'PASS' if ok else 'FAIL'}** (pre-master). "
                   f"Run `python -m paattu pick {run.name} <N>` to master."]
+        if v["lenient_would_pass"]:
+            lines.append(f"_Would pass with lenient matching ({best['recall_lenient']:.0%} lenient vs "
+                         f"{best['recall']:.0%} strict)._")
     text = "\n".join(lines) + "\n"
     run.report_file.write_text(text, encoding="utf-8")
     return text
@@ -166,6 +195,9 @@ def run_verdict(run) -> dict | None:
     scores = run.read_json(run.scores_json) if run.scores_json.exists() else []
     if not isinstance(scores, list) or not scores:
         return None
+    from .score import ranked  # noqa: PLC0415
+
+    scores = ranked(run, scores)
     try:
         instrumental = run.brief().instrumental
     except Exception:
@@ -188,6 +220,8 @@ def report_result(run) -> str:
     v = run_verdict(run)
     if v:
         res = "PASS" if v["pass"] else "FAIL"
+        if not v["pass"] and v.get("lenient_would_pass"):
+            res += " (lenient: pass)"
         return res if v["stage"] == "final" else f"{res} (pre-master)"
     qa = run.read_json(run.qa_file)
     if qa:

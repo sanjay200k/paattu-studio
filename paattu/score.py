@@ -18,11 +18,15 @@ SPEECH_KEYS = ("recall", "name")
 
 
 # --------------------------------------------------------------------------- pure maths
-def word_recall(lyrics: str, transcript: str, threshold: int = 75, mode: str = "tamil") -> float:
+def word_recall(lyrics: str, transcript: str, threshold: int = 75, mode: str = "tamil",
+                lenient: bool = False) -> float:
     """Share of sung lyric words that fuzzy-match some transcript word (0..1).
 
     mode "tamil": Tamil-script lyrics vs whisper's Tamil transcript.
-    mode "latin": Tanglish lyrics vs the transcript romanised to Latin (both as phonetic keys).
+    mode "latin": Tanglish lyrics vs the transcript romanised to Latin (both as phonetic keys,
+    which already fold long vowels and zh/l, so lenient changes nothing there).
+    lenient: fold sound-alike Tamil letters first (tamil.LENIENT_MAP: ள/ழ->ல, ண/ந->ன, ற->ர,
+    long vowels -> short).
     """
     if mode == "latin":
         words = [tamil.phonetic_key(w) for w in tokens_for_match(lyrics)]
@@ -35,9 +39,12 @@ def word_recall(lyrics: str, transcript: str, threshold: int = 75, mode: str = "
         return 0.0
     if not heard:
         return 0.0
+    heard_len = [tamil.lenient(h) for h in heard] if lenient and mode != "latin" else []
     hits = 0
     for w in words:
         m = process.extractOne(w, heard, scorer=fuzz.ratio, score_cutoff=threshold)
+        if m is None and heard_len:  # lenient: a word counts if it matches strictly OR after folding
+            m = process.extractOne(tamil.lenient(w), heard_len, scorer=fuzz.ratio, score_cutoff=threshold)
         hits += m is not None
     return hits / len(words)
 
@@ -163,7 +170,8 @@ class TakeScore:
     total: float
     sub: dict[str, float]
     metrics: dict
-    recall: float | None = None
+    recall: float | None = None          # strict: used by the PASS/FAIL bar
+    recall_lenient: float | None = None  # sound-alike letters folded: used for ranking
     name_heard: bool | None = None
     script: str = ""
     seed: int | None = None
@@ -175,6 +183,7 @@ class TakeScore:
         return {
             "take": self.take, "total": self.total, "seed": self.seed, "script": self.script,
             "recall": None if self.recall is None else round(self.recall, 3),
+            "recall_lenient": None if self.recall_lenient is None else round(self.recall_lenient, 3),
             "recall_mode": self.recall_mode or None,
             "name_heard": self.name_heard, "lufs": m.get("lufs"), "true_peak": m.get("true_peak"),
             "clip_ratio": m.get("clip_ratio"), "max_inner_silence": m.get("max_inner_silence"),
@@ -193,14 +202,15 @@ def score_audio(path: Path, target_seconds: float, instrumental: bool, lyrics: s
         "silence": silence_score(m.max_inner_silence),
         "duration": duration_score(m.duration, target_seconds),
     }
-    rec = heard = None
+    rec = rec_len = heard = None
     if not instrumental:
         rec = word_recall(lyrics, transcript, mode=mode)
+        rec_len = word_recall(lyrics, transcript, mode=mode, lenient=True)  # >= rec by construction
         heard = name_heard(transcript, names or [])
-        sub["recall"] = rec
+        sub["recall"] = rec_len  # ranking forgives sound-alike letters; the bar uses strict `recall`
         sub["name"] = 1.0 if heard else 0.0
     return TakeScore(take=path.stem, total=weighted_total(sub, instrumental), sub=sub, metrics=m.to_dict(),
-                     recall=rec, name_heard=heard, transcript=transcript,
+                     recall=rec, recall_lenient=rec_len, name_heard=heard, transcript=transcript,
                      recall_mode="" if instrumental else mode)
 
 
@@ -242,3 +252,28 @@ def write_scores(run, results: list[TakeScore]) -> None:
         w.writeheader()
         w.writerows(rows)
     run.write_json(run.scores_json, [r.row() | {"transcript": r.transcript} for r in results])
+
+
+# --------------------------------------------------------------------------- your ratings
+def rating_value(r: dict | None) -> float | None:
+    """Mean of your clarity and overall ratings (1-5), or None if you skipped both."""
+    if not r:
+        return None
+    vals = [r[k] for k in ("clarity", "overall") if isinstance(r.get(k), (int, float))]
+    return round(sum(vals) / len(vals), 2) if vals else None
+
+
+def rank_rows(rows: list[dict], ratings: dict | None = None) -> list[dict]:
+    """Rated takes first (by your rating, auto score breaks ties), then unrated by auto score.
+    Adds rating / rating_clarity / rating_overall to each row."""
+    ratings = ratings or {}
+    for r in rows:
+        given = ratings.get(r.get("take", "")) or {}
+        r["rating"] = rating_value(given)
+        r["rating_clarity"], r["rating_overall"] = given.get("clarity"), given.get("overall")
+    return sorted(rows, key=lambda r: (r["rating"] is None, -(r["rating"] or 0), -(r.get("total") or 0)))
+
+
+def ranked(run, rows: list[dict]) -> list[dict]:
+    """rank_rows with the ratings stored in run.json (python -m paattu listen)."""
+    return rank_rows(rows, run.flag("ratings") or {})

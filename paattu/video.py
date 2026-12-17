@@ -270,3 +270,31 @@ def timed_lines_for(run, take_n: int, total: float, brief=None) -> list[TimedLin
     run.write_json(cache, {"take": take.name, "take_sha1": sha, "total": total, "main": main, "lines": [
         {"text": l.text, "sub": l.sub, "start": l.start, "end": l.end, "matched": l.matched} for l in lines]})
     return lines
+
+
+def first_chorus_start(main_text: str, lines: list[TimedLine]) -> float | None:
+    """Start time of the first [chorus] line that whisper actually matched (pure helper).
+    None if the lyrics have no chorus or none of its lines matched."""
+    idx = 0
+    for tag, sec_lines in tamil.parse_sections(main_text):
+        sec_lines = [l for l in sec_lines if not (l.startswith("(") and l.endswith(")"))]  # as lyric_lines
+        if tag == "chorus":
+            for k in range(idx, min(idx + len(sec_lines), len(lines))):
+                if lines[k].matched:
+                    return lines[k].start
+            return None
+        idx += len(sec_lines)
+    return None
+
+
+def chorus_start(run, take_n: int, audio: Path, brief=None) -> float | None:
+    """When the first chorus starts in `audio` (the mastered final.wav), from whisper word times.
+    None -> the preview falls back to 25 % into the song."""
+    brief = brief or run.brief()
+    if brief.instrumental or not run.has_lyrics():
+        return None
+    try:
+        lines = timed_lines_for(run, take_n, duration(audio), brief)
+    except Exception:
+        return None
+    return first_chorus_start(lyric_texts(run, brief)[0], lines)

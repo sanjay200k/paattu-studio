@@ -246,3 +246,27 @@ def phonetic_key(word: str) -> str:
 def latin_keys(text: str) -> list[str]:
     """Tokens of any-script text as phonetic keys (Tamil script is romanised first)."""
     return [k for k in (phonetic_key(romanize(t)) for t in tokens(text)) if k]
+
+
+# --------------------------------------------------------------------------- lenient matching
+# Sounds a singer (or whisper) easily swaps. Lenient recall folds each group to one letter
+# before comparing, so "சூர்யின்" vs "சூரியன்" or "வாழ்க" vs "வால்க" still count as heard.
+# The PASS/FAIL bar keeps using strict recall; lenient is used for ranking and shown beside it.
+LENIENT_MAP = {
+    # l-sounds: ள (retroflex), ழ (zh) -> ல
+    "ள": "ல", "ழ": "ல",
+    # n-sounds: ண (retroflex), ந (dental) -> ன
+    "ண": "ன", "ந": "ன",
+    # r-sounds: ற (trilled) -> ர
+    "ற": "ர",
+    # long vowels -> short (independent vowels)
+    "ஆ": "அ", "ஈ": "இ", "ஊ": "உ", "ஏ": "எ", "ஓ": "ஒ",
+    # long vowel signs -> short signs; ா (aa) is dropped (= inherent short a)
+    "ா": "", "ீ": "ி", "ூ": "ு", "ே": "ெ", "ோ": "ொ",
+}
+_LENIENT_TABLE = str.maketrans(LENIENT_MAP)
+
+
+def lenient(text: str) -> str:
+    """Fold sound-alike Tamil letters (see LENIENT_MAP) for lenient matching."""
+    return unicodedata.normalize("NFC", text).translate(_LENIENT_TABLE)

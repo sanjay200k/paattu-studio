@@ -38,11 +38,22 @@ class GenerationError(RuntimeError):
 
 
 # --------------------------------------------------------------------------- job
-def caption_for(brief: Brief) -> str:
+CLARITY_TAGS = "clear diction, slow vocal delivery, vocals upfront"
+CLARITY_BPM_FACTOR = 0.9
+
+
+def clarity_bpm(bpm: int) -> int:
+    """--clarity: 10 % slower so the words have room."""
+    return max(40, round(bpm * CLARITY_BPM_FACTOR))
+
+
+def caption_for(brief: Brief, clarity: bool = False) -> str:
     p = brief.preset_obj
     parts = [p.style_tags, brief.mood]
     if brief.vocal != "none":
         parts.append(f"clear {brief.vocal} tamil vocals, tamil lyrics")
+        if clarity:
+            parts.append(CLARITY_TAGS)
     else:
         parts.append("instrumental, no vocals")
     seen: list[str] = []
@@ -82,7 +93,12 @@ def ensure_structure_intro(text: str, structure: list[str]) -> str:
 
 def build_job(run, brief: Brief, n_takes: int = 4, base_seed: int | None = None, backend: str = "auto",
               tamil: str = "", tanglish: str = "", steps: int = 8, shift: float = 3.0,
-              model: str = "acestep-v15-turbo") -> dict[str, Any]:
+              model: str = "acestep-v15-turbo", bpm: int | None = None,
+              clarity: bool = False) -> dict[str, Any]:
+    """bpm: overrides the brief's tempo (--bpm). clarity: 10 % slower + diction tags (--clarity)."""
+    base_bpm = bpm or brief.effective_bpm
+    bpm_source = "flag" if bpm else ("brief" if brief.bpm else "preset")
+    final_bpm = clarity_bpm(base_bpm) if clarity and not brief.instrumental else base_bpm
     base_seed = base_seed if base_seed is not None else random.randint(1, 2**31 - 1000)
     takes = []
     for i in range(n_takes):
@@ -98,11 +114,13 @@ def build_job(run, brief: Brief, n_takes: int = 4, base_seed: int | None = None,
         "run": run.name,
         "backend": backend,
         "model": model,
-        "caption": caption_for(brief),
+        "caption": caption_for(brief, clarity=clarity),
         "instrumental": brief.instrumental,
         "vocal_language": "unknown" if brief.instrumental else "ta",
         "duration": brief.target_seconds,
-        "bpm": brief.effective_bpm,
+        "bpm": final_bpm,
+        "bpm_source": bpm_source,
+        "clarity": bool(clarity and not brief.instrumental),
         "keyscale": "",
         "timesignature": "4",
         "inference_steps": steps,

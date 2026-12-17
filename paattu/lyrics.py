@@ -39,6 +39,15 @@ class LyricsBackendError(RuntimeError):
 
 
 # --------------------------------------------------------------------------- prompt
+SHORT_RULES = """
+SHORT SONG (about 60 seconds) - extra rules, they win over the rules above:
+- Only these lyric sections: 1 [verse], 1 [chorus], 1 short [outro]. Never add a second verse or chorus.
+- 4 lines in the verse, 4 lines in the chorus, 2 lines in the outro.
+- 6 to 9 syllables in every line. Short lines are sung more clearly.
+- Everyday spoken Tamil, the way friends talk at home. No written/literary Tamil.
+- In the Tamil-script version, write any English word in Tamil letters (ஹேப்பி பர்த்டே, not Happy birthday).
+- In the chorus, put the name "{name}" at the START or the END of the line, never in the middle.
+"""
 def few_shot_example(brief: Brief) -> str:
     """Use the old templates/lyrics/*.txt as a style sample (structure + tone only)."""
     mapping = {"birthday": "birthday", "love": "love", "family": "family", "creator_intro": "creator"}
@@ -67,6 +76,7 @@ def build_prompt(brief: Brief) -> str:
     sample_block = (
         "\nSTYLE SAMPLE (tone and simplicity only - do NOT reuse its lines):\n" + sample + "\n" if sample else ""
     )
+    short_block = SHORT_RULES.format(name=brief.recipient_name) if brief.length == "short" else ""
     memories = "\n".join(f"  {i}. {m}" for i, m in enumerate(brief.memories, 1))
     ta_name = f"; in Tamil script write it exactly as {brief.tamil_name}" if brief.tamil_name else ""
     return f"""You are a Tamil lyricist writing an ORIGINAL song for a paying customer.
@@ -90,12 +100,12 @@ RULES
 3. Put the memories into the verses (one memory per verse is fine), concretely.
 4. 100% original. Never quote or paraphrase any film song, album song or famous lyric.
 5. Section tags exactly as shown: [verse], [chorus], [bridge], [outro], [intro], [inst]. No other tags, no numbering like [verse 1].
-6. Lines within a section should have an equal (or nearly equal, +-1) number of syllables so they sing evenly. Keep lines short: 6-10 syllables.
+6. Lines within a section should have an equal (or nearly equal, +-1) number of syllables so they sing evenly. Keep lines short: 6-9 syllables (aksharams).
 7. Chorus must be catchy and repeatable. No stage directions, no emojis, no translations in brackets.
 8. Return BOTH versions with identical sections and line-by-line correspondence:
    - "tamil": Tamil script
    - "tanglish": the same lyrics in Tanglish (romanised Tamil, as people type on WhatsApp)
-{sample_block}
+{short_block}{sample_block}
 OUTPUT: only a JSON object, no markdown fences, with keys:
 {{"title": "...", "name_tamil": "<recipient name in Tamil script>", "tamil": "<full lyrics with \\n line breaks>", "tanglish": "<full lyrics with \\n line breaks>"}}
 """

@@ -325,11 +325,11 @@ def test_resume_parses_existing_response_when_lyrics_missing(runs_root, monkeypa
 def test_no_preview_text_prints_paths_not_lyrics(runs_root, monkeypatch):
     run = make_run(runs_root, tamil_name="பிரியா")
     _stub_pipeline(monkeypatch, [])
-    r = runner.invoke(app, ["resume", str(run.path), "--no-preview-text"], input="y\n1\n")
+    r = runner.invoke(app, ["resume", str(run.path), "--no-preview-text"], input="y\nn\n1\n")
     assert r.exit_code == 0, r.output
     assert "lyrics.ta.txt" in r.output and not TAMIL_RE.search(r.output)
     run2 = make_run(runs_root, tamil_name="பிரியா")
-    r2 = runner.invoke(app, ["resume", str(run2.path)], input="y\n1\n")
+    r2 = runner.invoke(app, ["resume", str(run2.path)], input="y\nn\n1\n")
     assert TAMIL_RE.search(r2.output)
 
 

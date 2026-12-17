@@ -231,7 +231,7 @@ def announce_archive(run: Run, replace: bool) -> None:
 def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed: int | None = None,
                 import_zip: Path | None = None, model: str = "", steps: int = 8, approved: bool = False,
                 override_qa: bool = False, show_text: bool = True, replace: bool = False,
-                only_missing: bool = False) -> Run:
+                only_missing: bool = False, bpm: int | None = None, clarity: bool = False) -> Run:
     """only_missing: reuse job.json (same seeds and lyrics) and make only the takes that have no wav."""
     from . import generate as gen  # noqa: PLC0415
 
@@ -285,7 +285,11 @@ def do_generate(run_ref: Path | str, takes: int = 4, backend: str = "auto", seed
             tamil_text = run.lyrics_ta.read_text(encoding="utf-8") if run.lyrics_ta.exists() else ""
             tanglish_text = run.lyrics_tanglish.read_text(encoding="utf-8") if run.lyrics_tanglish.exists() else ""
         model = model or gen.DEFAULT_MODEL.get(b.name, "acestep-v15-turbo")
-        job = gen.build_job(run, brief, takes, seed, b.name, tamil_text, tanglish_text, steps=steps, model=model)
+        job = gen.build_job(run, brief, takes, seed, b.name, tamil_text, tanglish_text, steps=steps, model=model,
+                            bpm=bpm, clarity=clarity)
+        if job.get("clarity"):
+            console.print(f"Clarity mode: {bpm or brief.effective_bpm} -> {job['bpm']} bpm, caption adds "
+                          f"'{gen.CLARITY_TAGS}'")
         announce_archive(run, replace)
     n = len(job.get("only") or job["takes"])
     console.print(f"Backend [bold]{b.name}[/]: {escape(b.available()[1])}", soft_wrap=True)
@@ -346,6 +350,8 @@ def generate(
     override_qa: bool = typer.Option(False, "--override-qa", help="Continue even if lyrics QA has errors"),
     no_preview_text: bool = typer.Option(False, "--no-preview-text", help="Print file paths instead of lyric text"),
     replace: bool = typer.Option(False, "--replace", help="Delete the previous takes/scores/final instead of archiving them"),
+    bpm: int = typer.Option(None, min=40, max=220, help="Tempo for this generation (overrides the brief and preset)"),
+    clarity: bool = typer.Option(False, "--clarity", help="Clearer words: 10% slower and 'clear diction, slow vocal delivery, vocals upfront' in the caption"),
 ) -> None:
     """Generate N takes for RUN (previous takes are moved to RUN/archive/<time>/ first)."""
     try:
@@ -354,7 +360,7 @@ def generate(
         _fail(str(e))
     with resume_on_stop(ref):
         r = do_generate(ref.path, takes, backend, seed, import_zip, model, steps, override_qa=override_qa,
-                        show_text=not no_preview_text, replace=replace)
+                        show_text=not no_preview_text, replace=replace, bpm=bpm, clarity=clarity)
     print_next(cmd_for(r, "score"))
 
 
@@ -364,15 +370,19 @@ def print_scores(rows: list[dict], instrumental: bool, top: int | None = None) -
     from .report import quality_bar, verdict  # noqa: PLC0415
 
     t = Table(title="ranked takes")
-    cols = ["#", "take", "score", "seed", "script"] + ([] if instrumental else ["recall", "name"]) + \
-           ["LUFS", "TP", "silence", "dur", "bar"]
+    rated = any(r.get("rating") is not None for r in rows)
+    cols = ["#", "take"] + (["you"] if rated else []) + ["score", "seed", "script"] + \
+           ([] if instrumental else ["recall", "lenient", "name"]) + ["LUFS", "TP", "silence", "dur", "bar"]
     for c in cols:
         t.add_column(c)
     for i, r in enumerate(rows[:top] if top else rows, 1):
         ok = verdict(quality_bar(r, instrumental, mastered=False))
-        cells = [str(i), r["take"], f"{r['total']:.1f}", str(r.get("seed") or "-"), r.get("script") or "-"]
+        cells = [str(i), r["take"]] + ([f"{r['rating']:g}" if r.get("rating") is not None else "-"] if rated else []) + \
+                [f"{r['total']:.1f}", str(r.get("seed") or "-"), r.get("script") or "-"]
         if not instrumental:
-            cells += [f"{r['recall']:.0%}" if r.get("recall") is not None else "-", "yes" if r.get("name_heard") else "no"]
+            cells += [f"{r['recall']:.0%}" if r.get("recall") is not None else "-",
+                      f"{r['recall_lenient']:.0%}" if r.get("recall_lenient") is not None else "-",
+                      "yes" if r.get("name_heard") else "no"]
         cells += [f"{r['lufs']:.1f}" if isinstance(r.get("lufs"), float) else str(r.get("lufs")),
                   f"{r['true_peak']:.1f}" if isinstance(r.get("true_peak"), float) else str(r.get("true_peak")),
                   f"{r['max_inner_silence']:.1f}s", f"{r['duration']:.0f}s",
@@ -395,7 +405,9 @@ def do_score(run_ref) -> tuple[Run, list[dict]]:
             results = score_run(run, progress=lambda p: st.update(f"Scoring {p.name}..."))
     except FileNotFoundError as e:
         _fail(str(e))
-    rows = [r.row() for r in results]
+    from .score import ranked  # noqa: PLC0415
+
+    rows = ranked(run, [r.row() for r in results])
     write_report(run, rows)
     run.unmark_stages_from("score")
     run.mark_stage("score")
@@ -409,7 +421,8 @@ def score(run: str = typer.Argument(..., help="Run folder (path, name, or unique
     """Score and rank the takes of RUN (writes scores.csv and report.md)."""
     r, rows = do_score(run)
     if rows:
-        print_next(cmd_for(r, "pick", f" {int(rows[0]['take'].split('_')[-1])}"))
+        best = f" {int(rows[0]['take'].split('_')[-1])}"
+        print_next(*([] if r.brief().instrumental else [cmd_for(r, "listen")]), cmd_for(r, "pick", best))
 
 
 def _tags_for(run: Run, take_n: int):
@@ -463,8 +476,12 @@ def do_pick(run_ref, take_n: int, video: bool = True, stems: bool = False, vocal
     console.print(f"  [green]+[/] {out['wav'].name}, {out['mp3'].name}")
 
     with console.status("Making watermarked preview..."):
-        prev = make_preview(out["wav"], fd / "preview.mp3")
-    console.print(f"  [green]+[/] {prev.name}")
+        from .video import chorus_start  # noqa: PLC0415
+
+        chorus_at = chorus_start(run, take_n, out["wav"], brief)
+        prev = make_preview(out["wav"], fd / "preview.mp3", chorus_at=chorus_at)
+    console.print(f"  [green]+[/] {prev.name} (starts "
+                  + (f"at the first chorus, {chorus_at:.1f} s)" if chorus_at is not None else "25% in; chorus not found)"))
 
     if not brief.instrumental:
         for f in (run.lyrics_ta, run.lyrics_tanglish):
@@ -485,9 +502,10 @@ def do_pick(run_ref, take_n: int, video: bool = True, stems: bool = False, vocal
             console.print(f"[yellow]video skipped: {e}[/]")
 
     final_metrics = analyze(out["wav"]).to_dict()
+    from .score import ranked  # noqa: PLC0415
+
     scores = run.read_json(run.scores_json) if run.scores_json.exists() else []
-    if not scores:
-        scores = [{"take": src.stem, "total": 0.0}]
+    scores = ranked(run, scores) if scores else [{"take": src.stem, "total": 0.0}]
     picked = f"take_{take_n:02d}"
     write_report(run, scores, final=final_metrics, picked=picked)
     run.set_flag("picked", take_n)
@@ -512,10 +530,69 @@ def pick(
     do_pick(run, take, video, stems, vocal_gain, background)
 
 
+def do_listen(run: Run, top: int = 3, takes: list[int] | None = None) -> list[dict]:
+    """Play the top takes one by one and ask your clarity + overall rating (1-5, Enter skips).
+    Saves run.json["ratings"], re-ranks, rewrites report.md; returns the ranked rows."""
+    import json  # noqa: PLC0415
+    from datetime import datetime  # noqa: PLC0415
+
+    from . import listen as lis  # noqa: PLC0415
+    from .report import write_report  # noqa: PLC0415
+    from .score import ranked  # noqa: PLC0415
+
+    if not run.scores_json.exists():
+        _fail(f"no scores yet: run {cmd_for(run, 'score')} first")
+    rows = ranked(run, json.loads(run.scores_json.read_text(encoding="utf-8")))
+    order = [f"take_{n:02d}" for n in takes] if takes else [r["take"] for r in rows[:top]]
+    ratings = dict(run.flag("ratings") or {})
+    console.print("Each take opens in your music player. Rate it 1 (bad) to 5 (great); Enter skips.\n"
+                  "  clarity = can you understand the words?   overall = would you send this to the customer?")
+    for i, name in enumerate(order, 1):
+        wav = run.takes_dir / f"{name}.wav"
+        if not wav.exists():
+            console.print(f"[yellow]{name}.wav not found, skipped[/]")
+            continue
+        console.print(f"\n[bold]{i}/{len(order)}: {name}[/]  {escape(quote_path(wav))}", soft_wrap=True)
+        lis.play(wav)
+        clarity = lis.ask_rating("  clarity 1-5")
+        overall = lis.ask_rating("  overall 1-5")
+        if clarity is None and overall is None:
+            continue
+        ratings[name] = {"clarity": clarity, "overall": overall, "at": datetime.now().isoformat(timespec="seconds")}
+        run.set_flag("ratings", ratings)  # saved after each take, so Ctrl+C keeps what you rated
+    rows = ranked(run, rows)
+    if run.final_dir.joinpath("final.wav").exists() and run.flag("picked"):
+        from .audio import analyze  # noqa: PLC0415
+
+        write_report(run, rows, final=analyze(run.final_dir / "final.wav").to_dict(),
+                     picked=f"take_{int(run.flag('picked')):02d}")
+    else:
+        write_report(run, rows)
+    print_scores(rows, run.brief().instrumental, top=max(top, len(order)))
+    return rows
+
+
+@app.command()
+def listen(
+    run: str = typer.Argument(..., help="Run folder (path, name, or unique part)"),
+    top: int = typer.Option(3, min=1, max=8, help="How many of the top-ranked takes to play"),
+    take: list[int] = typer.Option(None, "--take", help="Play only these take numbers (repeatable)"),
+) -> None:
+    """Play the top takes, rate clarity + overall 1-5; rated takes then rank first."""
+    try:
+        r = open_run(run)
+    except FileNotFoundError as e:
+        _fail(str(e))
+    rows = do_listen(r, top=top, takes=take or None)
+    if rows:
+        print_next(cmd_for(r, "pick", f" {int(rows[0]['take'].split('_')[-1])}"))
+
+
 def continue_pipeline(run: Run, *, takes: int = 4, backend: str = "auto", lyrics_backend: str = "auto",
                       seed: int | None = None, video: bool = True, stems: bool = False,
                       background: Path | None = None, yes: bool = False, override_qa: bool = False,
-                      show_text: bool = True, import_zip: Path | None = None, replace: bool = False) -> None:
+                      show_text: bool = True, import_zip: Path | None = None, replace: bool = False,
+                      bpm: int | None = None, clarity: bool = False) -> None:
     """Run every stage that is not done yet: lyrics -> approve -> generate -> score -> pick."""
     import json  # noqa: PLC0415
 
@@ -538,13 +615,16 @@ def continue_pipeline(run: Run, *, takes: int = 4, backend: str = "auto", lyrics
         if not b.instrumental:
             approve_lyrics(run, b, ask=not yes, show_text=show_text, interactive=not yes,
                            override_qa=override_qa or ("approved" in done and bool(run.flag("qa_override"))))
-        do_generate(run.path, takes, backend, seed, approved=True, replace=replace)  # colab exports and exits
+        do_generate(run.path, takes, backend, seed, approved=True, replace=replace,
+                    bpm=bpm, clarity=clarity)  # colab exports and exits
     done = run.completed_stages()
 
     if "score" not in done:
         _, rows = do_score(run.path)
     else:
-        rows = json.loads(run.scores_json.read_text(encoding="utf-8"))
+        from .score import ranked  # noqa: PLC0415
+
+        rows = ranked(run, json.loads(run.scores_json.read_text(encoding="utf-8")))
         console.print(f"Scores already in {run.scores_json.name}")
     if not rows:
         _fail("no scored takes")
@@ -553,6 +633,9 @@ def continue_pipeline(run: Run, *, takes: int = 4, backend: str = "auto", lyrics
         console.print(f"Already picked take {run.flag('picked', '?')}; outputs in [cyan]{escape(quote_path(run.final_dir))}[/]")
         console.print(f"Report: [cyan]{escape(quote_path(run.report_file))}[/]")
         return
+    if not yes and not b.instrumental and not run.flag("ratings") and \
+            typer.confirm("Listen to the top takes and rate them now? (rated takes rank first)", default=True):
+        rows = do_listen(run, top=min(3, len(rows)))
     console.rule("Top 3")
     print_scores(rows, b.instrumental, top=3)
     best = int(rows[0]["take"].split("_")[-1])
@@ -575,6 +658,8 @@ def make(
     override_qa: bool = typer.Option(False, "--override-qa", help="Continue even if lyrics QA has errors"),
     no_preview_text: bool = typer.Option(False, "--no-preview-text", help="Print file paths instead of lyric text"),
     replace: bool = typer.Option(False, "--replace", help="Delete old takes/scores/final instead of archiving them"),
+    bpm: int = typer.Option(None, min=40, max=220, help="Tempo for this generation (overrides the brief and preset)"),
+    clarity: bool = typer.Option(False, "--clarity", help="Clearer words: 10% slower and 'clear diction, slow vocal delivery, vocals upfront' in the caption"),
 ) -> None:
     """Full pipeline: lyrics -> approval -> generate -> score -> top 3 -> pick -> outputs."""
     try:
@@ -585,7 +670,8 @@ def make(
     with resume_on_stop(run):
         continue_pipeline(run, takes=takes, backend=backend, lyrics_backend=lyrics_backend, seed=seed,
                           video=video, stems=stems, background=background, yes=yes,
-                          override_qa=override_qa, show_text=not no_preview_text, replace=replace)
+                          override_qa=override_qa, show_text=not no_preview_text, replace=replace,
+                          bpm=bpm, clarity=clarity)
 
 
 @app.command()
@@ -603,6 +689,8 @@ def resume(
     no_preview_text: bool = typer.Option(False, "--no-preview-text", help="Print file paths instead of lyric text"),
     import_zip: Path = typer.Option(None, "--import", help="Import takes.zip from the Colab notebook, then continue"),
     replace: bool = typer.Option(False, "--replace", help="Delete old takes/scores/final instead of archiving them"),
+    bpm: int = typer.Option(None, min=40, max=220, help="Tempo for this generation (overrides the brief and preset)"),
+    clarity: bool = typer.Option(False, "--clarity", help="Clearer words: 10% slower and 'clear diction, slow vocal delivery, vocals upfront' in the caption"),
 ) -> None:
     """Continue RUN from its last completed stage using the files already in the folder."""
     try:
@@ -612,7 +700,8 @@ def resume(
     with resume_on_stop(r):
         continue_pipeline(r, takes=takes, backend=backend, lyrics_backend=lyrics_backend, seed=seed,
                           video=video, stems=stems, background=background, yes=yes, override_qa=override_qa,
-                          show_text=not no_preview_text, import_zip=import_zip, replace=replace)
+                          show_text=not no_preview_text, import_zip=import_zip, replace=replace,
+                          bpm=bpm, clarity=clarity)
 
 
 def _run_or_latest(run: str | None) -> Run:

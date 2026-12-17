@@ -11,6 +11,8 @@ from .presets import SECTION_TAGS
 
 CHORUS_TAGS = {"chorus"}
 NO_LYRIC_SECTIONS = {"intro", "inst"}
+MAX_LINE_SYLLABLES = 10  # longer lines get rushed and mumbled by the music model
+SHORT_MAX_LYRIC_SECTIONS = 3  # short song: verse, chorus, outro
 
 
 class LyricsQAError(ValueError):
@@ -133,6 +135,7 @@ def run_qa(
     allowlist_path: Path | None = None,
     name_tamil_llm: str = "",
     name_tamil: str = "",  # backwards-compatible alias of name_tamil_llm
+    length: str | None = None,
 ) -> QAReport:
     """tamil_name: from the brief (explicit -> missing name is an error).
     name_tamil_llm: what the lyricist said the Tamil spelling is (guess -> missing name is a warning)."""
@@ -177,6 +180,22 @@ def run_qa(
             if phrase and phrase in norm:
                 rep.errors.append(f"{label}: banned phrase found: '{phrase}'")
 
+    # Singability: long lines and (for short songs) too many sections. Checked on the script that
+    # is sung by default: Tamil when present, else Tanglish.
+    sung_label, sung = ("tamil", tamil_text) if has_ta else ("tanglish", tanglish_text)
+    if sung.strip():
+        sung_sections = tamil.parse_sections(sung)
+        long_lines = [(tamil.syllables(l), l) for t, ls in sung_sections if t not in NO_LYRIC_SECTIONS
+                      for l in ls if tamil.syllables(l) > MAX_LINE_SYLLABLES]
+        if long_lines:
+            detail = "".join(f"\n      ({c:>2}) {l}" for c, l in long_lines[:8])
+            rep.warnings.append(f"{sung_label}: {len(long_lines)} line(s) over {MAX_LINE_SYLLABLES} syllables "
+                                f"(hard to sing clearly; aim for 6-9); fix:{detail}")
+        lyric_sections = [t for t, _ in sung_sections if t and t not in NO_LYRIC_SECTIONS]
+        if length == "short" and len(lyric_sections) > SHORT_MAX_LYRIC_SECTIONS:
+            rep.warnings.append(f"{sung_label}: too many sections for a short song ({len(lyric_sections)} lyric "
+                                f"sections: {', '.join(lyric_sections)}; use verse, chorus, outro)")
+
     # English words in Tamil-script lyrics (Latin tokens that aren't the name / allowlisted)
     if tamil_text.strip():
         ratio, eng = english_ratio(tamil_text, allow, name_parts)
@@ -205,6 +224,7 @@ def qa_run(run, brief=None) -> QAReport:  # run: runs.Run
         name_tamil_llm=run.lyrics_name_tamil(),
         expected_structure=brief.structure,
         language=brief.language,
+        length=brief.length,
     )
     run.write_json(run.qa_file, rep.to_dict())
     return rep

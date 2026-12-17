@@ -26,7 +26,7 @@ class Brief(BaseModel):
     memories: list[str] = Field(default_factory=list)
     mood: str = "happy"
     preset: str
-    language: Language = "both"
+    language: Language = "tamil"
     length: Length | None = None
     vocal: Vocal = "female"
     bpm: int | None = Field(default=None, ge=40, le=220)

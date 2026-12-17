@@ -176,7 +176,7 @@ def new_brief() -> None:
             data["relationship"] = typer.prompt("Relationship (to the buyer)", default="friend")
             data["memories"] = [_ask_text(f"Memory {i}") for i in (1, 2, 3)]
             data["mood"] = typer.prompt("Mood", default="happy")
-            data["language"] = _ask_choice("Language", list(get_args(Language)), "both")
+            data["language"] = _ask_choice("Language", list(get_args(Language)), "tamil")
             data["vocal"] = _ask_choice("Vocal", [v for v in get_args(Vocal) if v != "none"], "female")
         data["length"] = _ask_choice("Length", list(get_args(Length)), p.default_length)
         bpm = _ask_int("BPM override (40-220, blank = preset)", 40, 220)
