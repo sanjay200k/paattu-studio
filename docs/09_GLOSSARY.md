@@ -8,6 +8,7 @@ Every technical word used in these docs, in plain English. Sorted A to Z.
 | **aksharam** | A Tamil letter as a unit of sound (க, கா, கி...). paattu counts aksharams as syllables. A consonant with a pulli (க்) is a half-beat and is not counted. |
 | **API** | "Application Programming Interface": a way for one program to talk to another, for example paattu asking Groq for lyrics over the internet. |
 | **API key** | A secret password-like code that lets your program use an online service (Gemini, Groq). Keep it in `.env`. Never share it. |
+| **archive** | `RUN\archive\<time>\`: where old takes, transcripts, scores and `final\` are moved before new takes are generated, so nothing is lost. `--replace` deletes them instead. |
 | **ASS** | "Advanced SubStation Alpha", a subtitle file format with fonts, colours and positions. paattu writes `.ass` files and ffmpeg burns them into the videos. |
 | **backend** | The thing that does one job behind the scenes. Lyrics backends: gemini, groq, ollama, manual. Music backends: local, hf_space, colab. |
 | **base seed** | The seed of take 1. Take 2 uses base seed + 1, and so on. |
@@ -17,8 +18,9 @@ Every technical word used in these docs, in plain English. Sorted A to Z.
 | **BPM** | Beats per minute: the tempo. 75 is slow (lofi), 132 is fast (kuthu). |
 | **brief** | The small YAML file that describes a song: name, occasion, memories, preset. |
 | **caption** | The style text sent to ACE-Step: the preset's style tags + mood + voice. |
-| **checkpoint** | A saved model file (the weights). ACE-Step's checkpoints are in `model_cache\checkpoints`. |
 | **chcp 65001** | A Windows command that switches the console to UTF-8, so Tamil can be shown. |
+| **checkpoint** | A saved model file (the weights). ACE-Step's checkpoints are in `model_cache\checkpoints`. |
+| **clarity mode** | `--clarity`: the song is made 10 % slower and the caption asks for "clear diction, slow vocal delivery, vocals upfront", so the words are easier to understand. |
 | **CLI** | "Command-line interface": a program you use by typing commands, like `python -m paattu make`. |
 | **clipping** | Distortion when audio is louder than the maximum a file can hold. The tops of the sound waves are cut off flat. |
 | **Colab** | Google Colaboratory: free notebooks in the browser that run on Google's computers, with a free T4 GPU for a limited time. |
@@ -33,21 +35,25 @@ Every technical word used in these docs, in plain English. Sorted A to Z.
 | **DiT** | "Diffusion Transformer": the main part of ACE-Step that does the diffusion steps. |
 | **dtype** | "Data type": the number format a model computes in (float32, float16, bfloat16). Smaller formats use less memory. |
 | **.env** | A text file of settings and secrets (`NAME=value`) that paattu reads at start. Never committed to git. |
+| **ETA** | Estimated time of arrival: how long generation will take, printed before each local generation from your own past timings (`model_cache\timings.json`). |
 | **ffmpeg / ffprobe** | Free command-line tools to convert, cut, measure and combine audio and video. ffprobe reads facts about a file (such as its length). |
 | **fine-tune** | Training an existing model a bit more on your own examples, so it gets better at one thing (such as Tamil pronunciation). |
 | **float16 (fp16) / float32 (fp32)** | 16-bit and 32-bit number formats. fp32 is the most precise and the biggest. |
 | **fuzzy matching** | Comparing texts by how *similar* they are (0–100 %), not by exact equality. `சூர்யின்` vs `சூரியன்` = 80 %. paattu uses the RapidFuzz library. |
 | **G2P** | "Grapheme to phoneme": turning written letters into pronunciation symbols. Planned, not built. |
-| **gradio / gradio_client** | Gradio makes web demos for AI models. gradio_client lets a Python program call such a demo, which is how the hf_space backend works. |
 | **GPU** | Graphics card. AI models run much faster on it. Yours is an NVIDIA GeForce GTX 1650 with 4 GB. |
-| **Hugging Face (HF)** | A website that hosts AI models and demos ("Spaces"). ACE-Step's weights download from there. |
+| **gradio / gradio_client** | Gradio makes web demos for AI models. gradio_client lets a Python program call such a demo, which is how the hf_space backend works. |
+| **hash (sha1)** | A short fingerprint of a file's bytes. Different audio → different hash. paattu names whisper transcripts after the take's hash, so a new take never reuses an old transcript. |
+| **heartbeat** | A time stamp the worker writes every 5 s to `server.json`. Older than 30 s means the worker crashed or hung, and paattu ignores it. |
 | **HF Space** | A web demo on Hugging Face. The official ACE-Step one is `ACE-Step/Ace-Step-v1.5`. |
 | **HF_TOKEN** | Your Hugging Face access token (a secret). It gives more free GPU time on Spaces. |
+| **Hugging Face (HF)** | A website that hosts AI models and demos ("Spaces"). ACE-Step's weights download from there. |
 | **inference** | Running a trained model to get a result (as opposed to training it). |
 | **inference steps** | How many diffusion steps ACE-Step uses for a take. Turbo models are made for 8. Fewer (4) is faster and uses less memory, at slightly lower quality. |
 | **instrumental** | Music without singing. The `jingle` and `reel_background` presets. |
 | **int8 quantisation** | Storing model weights as 8-bit whole numbers instead of 16/32-bit numbers. It roughly halves the memory, with a small quality cost. Used on 4 GB GPUs. |
 | **JSON** | A text format for data: `{"key": "value"}`. `job.json`, `run.json`, `qa.json` use it. |
+| **lenient recall** | Recall where sound-alike Tamil letters count as the same (ள/ழ/ல, ண/ந/ன, ற/ர, long/short vowels). Used for ranking; the PASS/FAIL bar uses strict recall. |
 | **LLM** | "Large language model": a text AI (Gemini, Llama on Groq). Here it writes the lyrics. |
 | **LM (ACE-Step)** | ACE-Step's optional language model that can plan a song. paattu doesn't use it ("DiT-only"), because the lyrics and caption come from paattu. Its files are still downloaded, because ACE-Step checks for them. |
 | **LoRA** | "Low-Rank Adaptation": a cheap way to fine-tune a big model by training a small add-on file. Planned for better Tamil. Not built. |
@@ -75,15 +81,18 @@ Every technical word used in these docs, in plain English. Sorted A to Z.
 | **quality bar** | paattu's fixed PASS/FAIL rules for a finished song. |
 | **quota** | A limit on how much of a free service you may use in a time period (Space GPU seconds, Colab GPU hours, API calls). |
 | **RAM** | The computer's normal working memory (16 GB installed on your PC, 15.9 GB usable by Windows). Not the same as VRAM. |
+| **rating** | Your 1–5 scores for clarity and overall, given with `python -m paattu listen`. Rated takes rank above unrated ones. |
 | **recall** | The share of lyric words that whisper recognised in a take. 0.70 (70 %) is the bar. |
 | **resume** | Continue a run from the last finished stage. |
 | **run / run folder** | One song attempt: a folder in `runs\` with everything about it. |
 | **sample rate (48 kHz)** | How many sound measurements per second are stored. 48,000 is the video/pro standard. |
-| **seed** | The starting number for the model's randomness. Same seed + same settings = the same take. A different seed gives a different take. |
 | **section tag** | A line like `[verse]` or `[chorus]` that marks a part of the song. |
+| **seed** | The starting number for the model's randomness. Same seed + same settings = the same take. A different seed gives a different take. |
+| **server (worker)** | A background ACE-Step process (`python -m paattu server start`) that keeps the model loaded, so each job skips the ~6 minute load. Jobs reach it through a folder queue in `model_cache\server\`. |
 | **silencedetect** | ffmpeg's filter that finds quiet parts. |
 | **slug** | A short, safe name for folders: `birthday-priya`. |
 | **stems** | The separate parts of a song, here vocals and "no vocals" (music). |
+| **strict recall** | Recall with plain fuzzy matching, no letter folding. The quality bar needs at least 70 %. |
 | **subprocess** | A separate program started by another program. paattu starts the ACE-Step Python as a subprocess. |
 | **T4** | The NVIDIA GPU (16 GB) that free Google Colab gives you. |
 | **take** | One generated version of the song. Several takes = several tries with different seeds. |
@@ -99,6 +108,7 @@ Every technical word used in these docs, in plain English. Sorted A to Z.
 | **uv** | A very fast Python package installer. Used to build `acestep-venv`. |
 | **VAE** | "Variational autoencoder": the part of ACE-Step that turns the model's internal numbers ("latents") into real sound. |
 | **venv** | A "virtual environment": a private folder of Python packages for one project. paattu uses `.venv`, ACE-Step uses `acestep-venv`. |
+| **verdict** | The PASS/FAIL decision with every check, stored in `run.json`. `runs`, `report` and `pick` read it. |
 | **VRAM** | The graphics card's own memory (4 GB on the GTX 1650). Models must fit in it, or be offloaded. |
 | **watermark** | A mark that makes a preview unusable as the real thing: here a beep every 6 s. |
 | **weights** | The learned numbers inside a model, stored in files (checkpoints). ACE-Step's are about 10 GB. |

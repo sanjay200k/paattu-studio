@@ -15,7 +15,9 @@ F:\AI automation\paattu-studio\
 │   ├── tmp\             temp files of the ACE-Step process
 │   ├── uv-cache\        uv's package cache
 │   ├── pip-cache\       pip's package cache
-│   └── local_test\      output of `python -m paattu local-test`
+│   ├── local_test\      output of `python -m paattu local-test`
+│   ├── server\          the persistent worker (`python -m paattu server`): server.json, queue\, done\, logs\, server.log
+│   └── timings.json     your past model-load and take times; the ETA before each local generation comes from here
 └── tools\uv\            uv.exe, a fast installer used to build acestep-venv
 ```
 
@@ -35,17 +37,21 @@ Main_content\
 ├── .claude\, .mcp.json          Claude Code settings. Not part of paattu.
 │
 ├── paattu\                      THE PROGRAM (Python package)
-│   ├── __init__.py              package marker and version number (0.1.0)
+│   ├── __init__.py              package marker and version number (0.2.0)
 │   ├── __main__.py              lets you run `python -m paattu`; sets the console to UTF-8
 │   ├── cli.py                   the command-line app; doctor, presets, new-brief commands
-│   ├── cli_pipeline.py          lyrics, generate, score, pick, make, resume, report, runs, local-test, space-info
+│   ├── cli_pipeline.py          lyrics, generate, score, listen, pick, make, resume, report, runs, local-test, space-info
+│   ├── cli_speed.py             server start/stop/status and batch
+│   ├── server.py                client of the persistent ACE-Step worker (start, stop, submit a job, follow its log)
+│   ├── timings.py               model_cache\timings.json and the ETA
+│   ├── listen.py                plays a take in your music player and asks a 1-5 rating
 │   ├── config.py                paths, .env loading, GPU detection, whisper settings, quality-bar numbers
 │   ├── brief.py                 the Brief model: loads and checks a brief YAML
 │   ├── presets.py               the Preset model: loads presets\*.yaml, picks a structure per length
 │   ├── runs.py                  run folders: create, open by name, stage tracking in run.json
 │   ├── lyrics.py                lyrics prompt, LLM backends, parsing of replies, saving
 │   ├── lyrics_qa.py             lyrics checks (errors and warnings)
-│   ├── tamil.py                 Tamil text helpers: normalise, syllables, sections, name transliteration
+│   ├── tamil.py                 Tamil text helpers: normalise, syllables, sections, name transliteration, romanise, lenient folding
 │   ├── generate.py              music backends (local, hf_space, colab), job.json, takes.zip import
 │   ├── audio.py                 ffmpeg helpers: loudness, true peak, clipping, silence
 │   ├── score.py                 whisper transcription and the take score
@@ -59,16 +65,17 @@ Main_content\
 │   └── acestep_colab.ipynb      Google Colab notebook. Built from colab_generate.py; don't edit by hand.
 │
 ├── scripts\
-│   └── build_colab_notebook.py  rebuilds acestep_colab.ipynb from colab_generate.py
+│   ├── build_colab_notebook.py  rebuilds acestep_colab.ipynb from colab_generate.py
+│   └── gen_command_docs.py      rewrites the option reference in docs\03_COMMANDS.md from --help
 │
 ├── presets\                     music styles, one YAML file each (see 05_BRIEFS_PRESETS_LYRICS.md)
 │   ├── birthday.yaml  creator_intro.yaml  family.yaml  folk_fusion.yaml  jingle.yaml
 │   └── kuthu.yaml  lofi.yaml  love.yaml  melody.yaml  reel_background.yaml
 │
 ├── briefs\                      your briefs. new-brief saves here.
-│   ├── example_birthday.yaml        Priya's 25th birthday (birthday preset, both scripts)
+│   ├── example_birthday.yaml        Priya's 25th birthday (birthday preset, Tamil)
 │   ├── example_love.yaml            Karthik, wedding anniversary (love preset, Tamil only, full length)
-│   ├── example_creator_intro.yaml   "Chennai Kitchen" channel intro (Tanglish, 15 s)
+│   ├── example_creator_intro.yaml   "Chennai Kitchen" channel intro (Tamil, 15 s)
 │   └── example_instrumental.yaml    "Temple Morning Reel" background music (no vocals)
 │
 ├── templates\lyrics\            style samples added to the lyrics prompt (tone only, never copied)
@@ -115,7 +122,7 @@ Example: `runs\20261216-123731_birthday-priya\`. The name is the **date and time
 |---|---|---|
 | `job.json` | Every generation setting: model, caption, BPM, duration, steps, `base_seed`, and for each take its seed, script and the exact lyrics sent. Also a copy of the brief. After local generation it gets a `generation` block (GPU, VRAM peak, fallbacks). | `generate` / `make` / `resume --backend colab`, just before generating. |
 | `takes\take_01.wav` ... | The raw takes. 48 kHz, 16-bit, stereo. | Stage 3 (local, hf_space), or `--import takes.zip` (Colab). |
-| `takes\meta.json` | Per-take facts from the generator: model, steps, seconds taken, VRAM peak, fallbacks, failed takes, GPU, dtype. | The generator script (local or Colab). |
+| `takes\meta.json` | Per-take facts from the generator: model, steps, seconds taken, VRAM peak, fallbacks, failed takes, GPU, dtype, model-load seconds, and `server: true` if the worker made them. When only missing takes are made, the records of the other takes are kept. | The generator script (local, worker or Colab). |
 | `takes\_raw\`, `takes\_job.json`, `takes\_import\` | Temporary files during generation or import. Removed when done. | Generator / import. |
 | `local_generate.log` | The full output of the ACE-Step process. Read it when local generation fails. | Local backend. |
 
@@ -123,12 +130,13 @@ Example: `runs\20261216-123731_birthday-priya\`. The name is the **date and time
 
 | file | what it is | who writes it, when |
 |---|---|---|
-| `transcripts\take_01.json` | What whisper heard: full text plus every word with start/end time and confidence. **Cached**: it is reused next time and not made again. | `score`, the first time a take is scored. |
+| `transcripts\<hash>_<size>.json` | What whisper heard: full text plus every word with start/end time and confidence. The name is the start of the wav's sha1 plus the whisper size (`14bf1391db6d6d49_small.json`), so a regenerated take never reuses an old transcript. **Cached**: reused next time. (Old v0.1 files named `take_01.json` are ignored.) | `score`, the first time a take is scored. |
 | `scores.csv` | One row per take, best first. Opens in Excel. Columns are explained in [06_QUALITY_SCORING.md](06_QUALITY_SCORING.md). | `score`. |
-| `scores.json` | Same as the CSV plus the whisper transcript of each take. | `score`. |
+| `scores.json` | Same as the CSV plus the whisper transcript of each take, and per take `bar_pass` and `checks` (the pre-master quality bar). | `score`. |
 | `report.md` | The human-readable report with PASS/FAIL. | `score` (pre-master), then `pick` (final). |
-| `run.json` | Which stages are done (with time stamps), `qa_override`, `picked`. | Every stage. |
-| `lyric_timing.json` | When each lyric line starts and ends in the final song, and whether it was matched to whisper's words. | `pick`, while making videos. |
+| `run.json` | Which stages are done (with time stamps), `qa_override`, `picked`, **`verdict`** (the PASS/FAIL decision: stage, pass, take, every check, strict and lenient recall) and **`ratings`** (your `listen` ratings per take). | Every stage. |
+| `lyric_timing.json` | When each lyric line starts and ends in the final song, and whether it was matched to whisper's words. Stores the take's audio hash; recomputed when the take changes. Also used to start the preview at the first chorus. | `pick`, while making the preview and videos. |
+| `archive\<YYYYmmdd-HHMMSS>\` | Old takes, `takes\meta.json`, transcripts, scores, report, `lyric_timing.json` and `final\`, moved here before new takes are generated (`--replace` deletes them instead). | `generate` / `make` / `resume`, before new takes. |
 
 ### Final outputs (`final\`)
 
@@ -136,7 +144,7 @@ Example: `runs\20261216-123731_birthday-priya\`. The name is the **date and time
 |---|---|
 | `final.wav` | Mastered song, 48 kHz, 24-bit, -14 LUFS, with tags. |
 | `final.mp3` | Same, 320 kbps MP3. |
-| `preview.mp3` | 20 s, 96 kbps, beep every 6 s. |
+| `preview.mp3` | 20 s from the first chorus (or 25 % in), 96 kbps, beep every 6 s. |
 | `video_9x16.mp4` | 1080×1920 lyric video. |
 | `video_16x9.mp4` | 1920×1080 lyric video. |
 | `lyrics_9x16.ass`, `lyrics_16x9.ass` | The subtitle files used for the videos (ASS is a subtitle format with fonts and colours). |
@@ -180,5 +188,6 @@ Example: `runs\20261216-123731_birthday-priya\`. The name is the **date and time
 | `RUN\job.json` | Takes and seeds are checked against it when importing Colab takes. Editing it breaks the check and makes the run impossible to reproduce. |
 | `RUN\takes\meta.json` | Written by the generator. The report reads it. |
 | `RUN\scores.csv`, `scores.json`, `report.md`, `qa.json` | Overwritten by the next run of the command anyway. |
-| `RUN\transcripts\*.json` | Cached whisper output. To force a fresh transcript, **delete** the file. Don't edit it. |
+| `RUN\transcripts\*.json` | Cached whisper output, keyed by the audio hash. To force a fresh transcript, **delete** the file. Don't edit it. |
+| `RUN\archive\` | Old takes from earlier generations. Delete it when you no longer need them. |
 | `.venv\`, `acestep-venv\`, `model_cache\` | Installed or downloaded content. Reinstall instead of editing. |

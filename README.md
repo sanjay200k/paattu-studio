@@ -16,8 +16,15 @@ cd "F:\AI automation\paattu-studio\Main_content"
 .venv\Scripts\Activate.ps1
 chcp 65001
 python -m paattu doctor
-python -m paattu make briefs\example_birthday.yaml --takes 2
+python -m paattu server start                      # once per session: keeps ACE-Step loaded
+python -m paattu new-brief                         # answer the questions -> briefs\<name>.yaml
+python -m paattu make briefs\example_birthday.yaml --takes 2 --clarity
+python -m paattu listen <run id>                   # rate the takes 1-5 (rated takes rank first)
+python -m paattu pick <run id> <take>
+python -m paattu server stop                       # frees ~10 GB of RAM
 ```
+
+Many songs at once: `python -m paattu batch briefs\order_*.yaml --takes 2` (all lyrics first, then unattended generation).
 
 The first-time install (Python 3.11, ffmpeg, the main `.venv`, the separate ACE-Step venv and the model cache on F:) is in [docs/04_SETUP_AND_CONFIG.md](docs/04_SETUP_AND_CONFIG.md).
 
@@ -36,7 +43,7 @@ The first-time install (Python 3.11, ffmpeg, the main `.venv`, the separate ACE-
 | [08 Troubleshooting](docs/08_TROUBLESHOOTING.md) | Known errors: symptom → cause → fix |
 | [09 Glossary](docs/09_GLOSSARY.md) | Every technical term in plain English |
 | [10 Licensing and rules](docs/10_LICENSING_AND_RULES.md) | What you may sell, what not to use, what to tell customers |
-| [11 Roadmap](docs/11_ROADMAP.md) | What is built, what is next, known issues |
+| [11 Roadmap](docs/11_ROADMAP.md) | What is built, what was fixed in v0.2, what is next |
 
 ## Licensing in one paragraph
 

@@ -23,10 +23,10 @@ Save the file as **UTF-8** (PyCharm and Notepad on Windows 11 do this by default
 | `relationship` | optional | any text | empty | The buyer's relationship to the recipient: `best friend`, `husband`, `channel name`. |
 | `memories` | vocal songs | **exactly 3** items | – | Real, concrete details that go into the verses. Blank items are dropped before counting. |
 | `mood` | optional | any text | `happy` | `happy`, `romantic`, `energetic`, `calm positive`... Goes into the prompt and the music caption. |
-| `language` | optional | `tamil`, `tanglish`, `both` | `both` | Which script the **model sings** (see below). |
+| `language` | optional | `tamil`, `tanglish`, `both` | `tamil` (since v0.2) | Which script the **model sings** (see below). |
 | `length` | optional | `intro` (15 s), `short` (60 s), `full` (180 s) | the preset's `default_length` | Song length, and which sections are used. |
 | `vocal` | optional | `male`, `female`, `none` | `female` | Singer voice. `none` is not allowed for vocal presets. Instrumental presets always force `none`. |
-| `bpm` | optional | a whole number 40–220 | the preset's BPM | Tempo override in beats per minute. |
+| `bpm` | optional | a whole number 40–220 | the preset's BPM | Tempo override in beats per minute. `--bpm N` on the command line overrides this again; `--clarity` lowers whichever tempo applies by 10 %. |
 | `title` | instrumentals | any text | empty | Song title. Used for the folder name of instrumentals and as the video title. |
 | `notes` | optional | any text | empty | Your own notes. Saved, but not used by the program. |
 
@@ -38,7 +38,9 @@ Save the file as **UTF-8** (PyCharm and Notepad on Windows 11 do this by default
 | `tanglish` | the Tanglish lyrics | Tanglish only |
 | `both` | takes alternate: take 1 Tamil script, take 2 Tanglish, take 3 Tamil... | Tamil, with Tanglish underneath |
 
-You always get both lyric files when the LLM writes both. With `both`, compare the `script` column in `scores.csv` to see which script ACE-Step pronounced better. In your real run, the Tamil-script take had 59 % recall and the Tanglish take 33 %.
+You always get both lyric files when the LLM writes both. In your real run, the Tamil-script take had 59 % recall and the Tanglish take 33 %, so **`tamil` is the default since v0.2** (in `new-brief` and the example briefs too). `both` still works if you want to compare: look at the `script` column in `scores.csv`.
+
+A run with only Tanglish lyrics works too: it is scored by comparing the Tanglish with the transcript in Latin letters, and its videos show the Tanglish lines.
 
 ### Example: a vocal song (your `briefs\example_birthday.yaml`)
 
@@ -54,7 +56,7 @@ memories:
   - "exam munnaadi ellaarukkum notes kuduthadhu"
 mood: happy
 preset: birthday
-language: both
+language: tamil
 length: short
 vocal: female
 ```
@@ -133,7 +135,7 @@ A preset is a YAML file in `presets\`. It gives the music its style.
 | jingle | intro, inst, outro | intro, inst, outro | inst |
 | reel_background | intro, inst, inst, outro | intro, inst, inst, outro | inst |
 
-**On the GTX 1650, `full` (3 minutes) is slow** (well over 15 minutes per take). Consider `length: short`, or the Colab backend, for full songs.
+**On the GTX 1650, `full` (3 minutes) has not been timed yet.** 30 s and 60 s takes both took about 132 s (17 Dec 2026), but a 3-minute take needs more memory and may trigger the out-of-memory fallbacks (fewer steps, shorter). Consider `length: short`, or the Colab backend, for full songs.
 
 ---
 
@@ -198,9 +200,25 @@ Happy birthday Priya, Priya
 - **Banned phrases:** nothing from `data\banned_phrases.txt`.
 - **Syllables:** lines in one section should have similar syllable counts (QA warns if the longest and shortest line differ by more than 4, or if the counts vary a lot overall). Tamil syllables are counted as letters ("aksharams"). A consonant with a pulli (க்) counts as half and is not counted. Tanglish syllables are counted as groups of vowels.
 
+- **Long lines:** QA warns about every line over **10 syllables** (in the Tamil file, or the Tanglish file if there is no Tamil). Long lines get rushed and mumbled.
+- **Short songs:** for `length: short`, QA warns if there are **more than 3 lyric sections** ("use verse, chorus, outro").
+
+### The short-song prompt
+
+For `length: short` (60 s) the lyrics prompt adds extra rules, because a crowded 60-second song is the main reason words get lost:
+
+- only **1 verse, 1 chorus and a short outro** (the preset's instrumental `[intro]` stays);
+- **4 lines** in the verse and the chorus, **2** in the outro;
+- **6 to 9 syllables** in every line;
+- everyday spoken Tamil, the way friends talk at home;
+- English words written in **Tamil letters** in the Tamil version (`ஹேப்பி பர்த்டே`);
+- the name at the **start or the end** of chorus lines, never in the middle.
+
+All lengths now ask for 6–9 syllables per line (it was 6–10).
+
 ### Tips for clear Tamil singing
 
-- **Short lines:** 6 to 10 syllables, similar within a section.
+- **Short lines:** 6 to 9 syllables, similar within a section.
 - **Everyday spoken Tamil**, not literary Tamil. The model and whisper both handle common words better.
 - **Repeat the chorus exactly** each time. Repetition helps the model and the listener.
 - **Put the name at a strong point**, such as the start or end of a chorus line: `ஹேப்பி பர்த்டே பிரியா, பிரியா`.
@@ -208,6 +226,7 @@ Happy birthday Priya, Priya
 - **Avoid long consonant clusters and rare letters**. They are often swallowed when sung.
 - **No stage directions**, emojis or translations in brackets. They get sung.
 - **Make both files match line by line.** It is needed for the two-line video subtitles. If the line counts differ, the Tanglish subtitle line is dropped.
+- **Still unclear?** Generate with `--clarity` (10 % slower, "clear diction, slow vocal delivery, vocals upfront" in the caption), or set a slower tempo with `--bpm`.
 
 ### A full worked example
 
@@ -288,7 +307,7 @@ Lyrics QA passed
 
 What each line means:
 
-- **Structure warning:** the chatbot wrote two verses and two choruses, but a *short* birthday song expects one of each. That's fine (it only makes the 60-second take more crowded). An `[Intro]` is added for the model.
+- **Structure warning:** the chatbot wrote two verses and two choruses, but a *short* birthday song expects one of each. That's allowed, but it makes the 60-second take crowded, which is why since v0.2 QA also says "too many sections for a short song" and the prompt asks for 1 verse + 1 chorus + outro. An `[Intro]` is added for the model.
 - **Uneven syllables:** the outro lines have 5 and 10 syllables. They would sing unevenly. A fix: make the first line longer, for example `Priya... vaazhga vaazhga nee` / `பிரியா... வாழ்க வாழ்க நீ`.
 - **No errors:** each chorus has "பிரியா" 3 times and "Priya" 3 times. No banned phrases. 0 % English in the Tamil file (`ஹேப்பி பர்த்டே` is in Tamil letters).
 

@@ -19,7 +19,8 @@ All of this lives in `paattu/score.py` (score), `paattu/report.py` (bar) and `pa
 - paattu takes the words of `lyrics.ta.txt` (without section tags) and checks, for each word, whether whisper wrote down a **similar** word. "Similar" is fuzzy matching: two words count as the same if they are at least 75 % alike (using the RapidFuzz library). Before comparing, both texts are **normalised**: punctuation removed, lower case, invisible joiner characters removed.
 - **Recall** = (lyric words found) ÷ (all lyric words). 0.59 means 59 % of the words were heard.
 - The lyrics are **not** given to whisper as a hint, on purpose. A hint would make whisper "hear" words that were never sung clearly.
-- Whisper's output is saved in `transcripts\take_XX.json` and reused next time.
+- Whisper's output is saved in `transcripts\<hash>_<whisper size>.json` and reused next time. `<hash>` is the start of the sha1 of the wav file, so a regenerated take (new audio, same file name) always gets a fresh transcript.
+- **Tanglish-only runs** (no `lyrics.ta.txt`): the Tanglish words are compared with whisper's Tamil transcript **romanised** to Latin letters. Both sides become simple "phonetic keys" first (`zh`→`l`, `th`/`dh`→`t`, `sh`/`ch`→`s`, double letters made single, ...), so `Kaalai` matches காலை.
 
 Real example from take_01 of your run (start of the transcript):
 
@@ -28,6 +29,25 @@ Real example from take_01 of your run (start of the transcript):
 ```
 
 The lyrics were `காலை சூரியன் உனக்காக உதிச்சு / காற்றும் இன்று உன் பெயர் சொல்லுது`. `காலை` matched exactly, `சூர்யின்` ≈ `சூரியன்` and `உதிக்ச்சு` ≈ `உதிச்சு` matched fuzzily, and `ரூந்தையில்` did not match `பெயர்`. That is how you end up at 59 %.
+
+#### Strict and lenient recall
+
+Singers and whisper often swap letters that sound alike. paattu therefore measures recall twice:
+
+- **strict**: the rule above. The **PASS/FAIL bar uses strict recall.**
+- **lenient**: a word also counts if it matches after folding sound-alike letters with this table (`LENIENT_MAP` in `paattu/tamil.py`):
+
+| group | folded to | example |
+|---|---|---|
+| ள (retroflex l), ழ (zh) | ல | வாழ்க ≈ வால்க |
+| ண (retroflex n), ந (dental n) | ன | கண்ணே ≈ கன்னெ |
+| ற (trilled r) | ர | நூறு ≈ நூரு |
+| long vowels ஆ ஈ ஊ ஏ ஓ | short அ இ உ எ ஒ | ஊர் ≈ உர் |
+| long vowel signs ா ீ ூ ே ோ | ா dropped, ீ→ி, ூ→ு, ே→ெ, ோ→ொ | பாட்டு ≈ பட்டு |
+
+A word counts as heard leniently if it matches strictly **or** after folding, so lenient is never lower than strict. **Ranking uses lenient** (it is the `recall` part of the take score). The report shows both, and when strict is below 70 % but lenient is not, it adds "Would pass with lenient matching": the misses are then mostly sound-alike letters, so listen before you throw the take away. In Tanglish-only runs strict and lenient are equal (the phonetic keys already fold these sounds).
+
+On the docs example above, lenient changes nothing: the misses there (`பெயர்` vs `ரூந்தையில்`) are real misses, not sound-alike letters.
 
 ### 2. Name check
 
@@ -63,7 +83,7 @@ Each measurement becomes a sub-score from 0 to 1:
 
 | part | weight | how the 0–1 sub-score is made |
 |---|---|---|
-| recall | 35 % | The recall itself (0.59 → 0.59). |
+| recall | 35 % | The **lenient** recall (0.59 → 0.59). |
 | name | 15 % | 1 if the name was heard, else 0. |
 | silence | 20 % | 1 if the longest inner silence ≤ 2 s. Then it falls by 0.25 per extra second (6 s or more → 0). |
 | clipping | 15 % | 1 if no clipping and true peak ≤ 0 dBTP. 0.5 if the true peak is above 0 or a few samples clip. 0 if 0.1 % or more of the samples clip. |
@@ -71,6 +91,8 @@ Each measurement becomes a sub-score from 0 to 1:
 | loudness | 5 % | 1 at -14 LUFS. It falls to 0 at 6 LU away (-20 or -8). Low weight, because mastering fixes loudness. |
 
 **Total** = 100 × the weighted average. For **instrumentals**, recall and name are dropped and the other weights are scaled up to fill 100 %.
+
+**Your rating beats the auto score.** `python -m paattu listen RUN` plays the top takes (in your normal music player) and asks two 1–5 ratings: **clarity** (can you understand the words?) and **overall** (would you send it?). They are saved in `run.json["ratings"]`. After that, the ranking is: rated takes first, sorted by the average of your two ratings, auto score as the tie-breaker; then unrated takes by auto score. The report and the score table show your rating in the "you" column.
 
 Worked example, take_01 of your run:
 
@@ -100,6 +122,7 @@ loudness 0.841 × 0.05 = 0.042   (-14.95 LUFS is 0.95 away from -14 → 1 - 0.95
 - **Pre-master** (after `score`): raw takes are judged **without** the clipping and loudness rules, because mastering fixes those.
 - **Final** (after `pick`): the mastered `final.wav` is judged on all rules. Recall and name come from the picked take's score.
 - **Overall PASS** means no rule failed (rules that don't apply are ignored).
+- The result is stored in `run.json["verdict"]` (`stage`, `pass`, `take`, each check, `recall_strict`, `recall_lenient`, `lenient_would_pass`, your `rating`), and per take in `scores.json` (`bar_pass`, `checks`). `runs`, `report` and `pick` read it from there, never from the wording of `report.md`. `runs` shows "FAIL (lenient: pass)" when only strict recall failed.
 
 ---
 
@@ -108,9 +131,9 @@ loudness 0.841 × 0.05 = 0.042   (-14.95 LUFS is 0.95 away from -14 → 1 - 0.95
 Open it in Excel, or in PyCharm. Your real file:
 
 ```
-take,total,seed,script,recall,name_heard,lufs,true_peak,clip_ratio,max_inner_silence,duration,s_loudness,s_clipping,s_silence,s_duration,s_recall,s_name
-take_01,84.8,1535865473,tamil,0.589,True,-14.9517,-0.9,0.0,0.0,60.0,0.841,1.0,1.0,1.0,0.589,1.0
-take_02,75.0,1535865474,tanglish,0.329,True,-15.7537,-0.5,0.0,0.0,60.0,0.708,1.0,1.0,1.0,0.329,1.0
+take,total,seed,script,recall,recall_lenient,recall_mode,name_heard,lufs,true_peak,clip_ratio,max_inner_silence,duration,s_loudness,s_clipping,s_silence,s_duration,s_recall,s_name
+take_01,84.8,1535865473,tamil,0.589,0.589,tamil,True,-14.9517,-0.9,0.0,0.0,60.0,0.841,1.0,1.0,1.0,0.589,1.0
+take_02,75.0,1535865474,tanglish,0.329,0.329,tamil,True,-15.7537,-0.5,0.0,0.0,60.0,0.708,1.0,1.0,1.0,0.329,1.0
 ```
 
 | column | meaning | take_01 says |
@@ -119,7 +142,9 @@ take_02,75.0,1535865474,tanglish,0.329,True,-15.7537,-0.5,0.0,0.0,60.0,0.708,1.0
 | `total` | score 0–100 (rows are sorted by it) | 84.8, the best |
 | `seed` | the random seed. Use `--seed` to make it again | 1535865473 |
 | `script` | which lyrics were sung: `tamil`, `tanglish` or `none` | Tamil script |
-| `recall` | share of lyric words whisper found (0–1) | 0.589 = 59 %, **below 0.70** |
+| `recall` | strict share of lyric words whisper found (0–1); used by the bar | 0.589 = 59 %, **below 0.70** |
+| `recall_lenient` | the same with sound-alike letters folded; used for ranking | 0.589 |
+| `recall_mode` | `tamil` (Tamil script compared) or `latin` (Tanglish-only run, romanised) | tamil |
 | `name_heard` | name recognised | True |
 | `lufs` | raw loudness | -14.95 (mastering will set -14) |
 | `true_peak` | raw true peak, dBTP | -0.9 (mastering will set -1.5) |
@@ -132,7 +157,7 @@ take_02,75.0,1535865474,tanglish,0.329,True,-15.7537,-0.5,0.0,0.0,60.0,0.708,1.0
 
 ## Reading `report.md`
 
-Your real report, with notes:
+Your real report (made with v0.1), with notes. Since v0.2 the takes table has three more columns: **you** (your `listen` rating, for example `4.5 (c5/o4)`), **recall strict** and **recall lenient** instead of one `recall` column. When strict recall fails but lenient would pass, a line *"Would pass with lenient matching (75% lenient vs 60% strict)"* follows the status.
 
 ```markdown
 # Run report: 20261216-123731_birthday-priya
@@ -190,14 +215,13 @@ If you approved lyrics despite QA errors, the report also has a line **"QA overr
 This is the most common failure, and the hardest.
 
 1. **Listen first.** Whisper is not great at sung Tamil. If the words sound clear to you and a Tamil speaker, the song may be fine to deliver. The bar is a guide, not a law. Mention it to yourself in your notes.
-2. **Compare scripts.** With `language: both`, look at the `script` column. If Tamil wins (as in your run), set `language: tamil` in a new brief, or keep `both` and make more takes.
-3. **Make more takes with new seeds:** `python -m paattu generate 123731 --takes 2`. (This replaces the old takes. Copy them first if you want them.)
-4. **Simplify the lyrics:** shorter lines, common words, fewer words per line, an exact repeated chorus. A 60-second song with two verses and two choruses (like your run) is crowded. Fewer lines give the model time to pronounce them.
-5. **Lower the BPM** a little (for example `bpm: 100` instead of 110). Slower singing is clearer.
-6. **Try the XL model** (better pronunciation) on Colab or the HF Space.
-7. **Check the vocals alone:** install demucs and use `pick --stems`. A busy mix also hurts whisper.
-
-Watch out: regenerating takes does **not** delete old whisper transcripts. After a regenerate, delete `RUN\transcripts\` before `score`, or the new takes are scored with the old transcripts (see the bug list in [11_ROADMAP.md](11_ROADMAP.md)).
+2. **Look at lenient recall.** If the report says "Would pass with lenient matching", the misses are mostly sound-alike letters (ள/ழ/ல, ண/ந/ன, ற/ர, long/short vowels). Listen with `python -m paattu listen 123731`.
+3. **Compare scripts.** With `language: both`, look at the `script` column. If Tamil wins (as in your run), use `language: tamil`, which is the default since v0.2.
+4. **Make more takes with new seeds:** `python -m paattu generate 123731 --takes 2`. The old takes, transcripts and scores are moved to `RUN\archive\<time>\` first (use `--replace` to delete them instead).
+5. **Simplify the lyrics:** shorter lines (6–9 syllables), common words, an exact repeated chorus. A 60-second song with two verses and two choruses (like your run) is crowded. Since v0.2 a short song is asked for as 1 verse + 1 chorus + a short outro, and QA warns about extra sections and lines over 10 syllables.
+6. **Slow down:** `--clarity` makes the song 10 % slower and adds "clear diction, slow vocal delivery, vocals upfront" to the caption. Or set the tempo yourself with `--bpm 100`.
+7. **Try the XL model** (better pronunciation) on Colab or the HF Space.
+8. **Check the vocals alone:** install demucs and use `pick --stems`. A busy mix also hurts whisper.
 
 ### Name not heard
 

@@ -163,7 +163,7 @@ Measured on your PC (instrumental, 8 steps, other apps closed):
 2. **RAM pressure.** The generator needs about **10.3 GB of RAM** (working set) and commits about **18 GB** (more than the 15.9 GB your PC has, so the rest goes to the page file). During both tests the PC's RAM was **15.8 of 15.9 GB** full. With a browser or other apps open, Windows pages the offloaded model to disk while generating, and each take gets 3 to 5 times slower (629 s and 383 s in the real run vs 132 s today). Close other apps before generating.
 3. **Warm-up.** The first take after a load pays for CUDA kernel setup and memory allocation. In the real run, take 1 needed about 9 minutes of diffusion and take 2 about 5.
 
-Song length matters little on this PC (30 s and 60 s took the same time): moving the offloaded weights between RAM and the GPU costs more than the music itself. The fix for the load time is the persistent worker: `python -m paattu server start` loads the model once and keeps it (see [03_COMMANDS.md](03_COMMANDS.md#server)).
+Song length matters little on this PC (30 s and 60 s took the same time): moving the offloaded weights between RAM and the GPU costs more than the music itself. The fix for the load time is the persistent worker: `python -m paattu server start` loads the model once and keeps it (see [03_COMMANDS.md](03_COMMANDS.md#server)). Measured through the warm worker: a 60 s take in **63 s**, 65 s wall clock, with no model load.
 
 ### Step 8 (optional): demucs for `--stems`
 

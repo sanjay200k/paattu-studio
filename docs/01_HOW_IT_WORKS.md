@@ -79,7 +79,7 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
 
 ## Stage 3: music generation
 
-- **What it does:** turns the lyrics and the style into audio with **ACE-Step 1.5**, an open AI music model. It makes N **takes**: versions of the same song, each with a different **seed** (the random starting number). With `language: both`, the takes take turns: take 1 sings the Tamil script, take 2 the Tanglish, take 3 Tamil, and so on. The scorer then shows which script the model pronounces better.
+- **What it does:** turns the lyrics and the style into audio with **ACE-Step 1.5**, an open AI music model. It makes N **takes**: versions of the same song, each with a different **seed** (the random starting number). With the default `language: tamil`, every take sings the Tamil script. With `language: both`, the takes take turns: take 1 sings the Tamil script, take 2 the Tanglish, take 3 Tamil, and so on. The scorer then shows which script the model pronounces better.
 - **Why several takes:** AI music is random. One take may mumble, another may be clear. Making 2 to 4 and picking the best is cheaper than fixing a bad one.
 - **Input:** the lyrics files and `brief.yaml`.
 - **Output:**
@@ -87,12 +87,13 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
   - `takes\take_01.wav`, `takes\take_02.wav`, ...: the raw takes, 48 kHz, 16-bit, stereo.
   - `takes\meta.json`: per take: time taken, VRAM peak, any memory fallbacks.
   - `local_generate.log`: the full log from ACE-Step (local backend only).
+  - Before new takes are made, the previous ones (with their transcripts, scores, report and `final\`) are moved to `archive\<time>\`. If some takes fail, the others are kept, and `resume` makes only the missing ones.
 - **What is sent to the model:**
   - A **caption**: the preset's style tags + the mood + "clear female tamil vocals, tamil lyrics". In your real run: `tamil pop, birthday celebration, upbeat, acoustic guitar, tabla, claps, bright, joyful, catchy chorus, happy, clear female tamil vocals, tamil lyrics`.
   - The lyrics, with tags rewritten for ACE-Step (`[verse]` becomes `[Verse]`, `[inst]` becomes `[Instrumental]`). If the preset starts with an intro and the lyrics don't, an empty `[Intro]` is added.
-  - BPM (beats per minute), duration (15, 60 or 180 seconds), 8 inference steps, and the seed.
+  - BPM (beats per minute; `--bpm` overrides it, `--clarity` lowers it by 10 % and adds "clear diction, slow vocal delivery, vocals upfront" to the caption), duration (15, 60 or 180 seconds), 8 inference steps, and the seed.
 - **Module:** `paattu/generate.py` (`build_job`, `get_backend`, `run_generation` and the backend classes). For the local and Colab backends, the actual ACE-Step work is done by `notebooks/colab_generate.py`.
-- **Backends:** `local` (your GPU, the default), `hf_space` (a free online demo), `colab` (Google's free cloud GPU). Compared in [04_SETUP_AND_CONFIG.md](04_SETUP_AND_CONFIG.md).
+- **Backends:** `local` (your GPU, the default), `hf_space` (a free online demo), `colab` (Google's free cloud GPU). Compared in [04_SETUP_AND_CONFIG.md](04_SETUP_AND_CONFIG.md). With `local`, if the worker from `python -m paattu server start` is running, the job is sent to it and the ~6 minute model load is skipped. An ETA from your past timings is printed first.
 - **What can go wrong:**
   - **CUDA out of memory** on the 4 GB card. The generator then tries, in order: fewer steps (8 → 4), a shorter take (×0.75), more offloading to the CPU, a smaller model. A take that still fails is skipped and the others carry on.
   - Silent takes (NaN): fixed by using bfloat16 on older GPUs. See [08_TROUBLESHOOTING.md](08_TROUBLESHOOTING.md).
@@ -101,19 +102,19 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
 ## Stage 4: scoring
 
 - **What it does:** gives each take a score from 0 to 100 and sorts the takes best first.
-  1. **whisper** (a speech-recognition model) writes down what it hears in Tamil. paattu then counts what share of the lyric words it found. This share is called **recall**.
+  1. **whisper** (a speech-recognition model) writes down what it hears in Tamil. paattu then counts what share of the lyric words it found. This share is called **recall**. It is measured strictly (used for PASS/FAIL) and leniently, forgiving sound-alike letters (used for ranking).
   2. It checks whether the **name** was heard.
   3. It measures **loudness** (LUFS), **clipping** (distortion from being too loud), **silent gaps** inside the song, and **duration**.
 - **Why:** listening to 4 takes of 60 seconds again and again is slow. The score puts the most promising take first. You still make the final choice by ear.
 - **Input:** `takes\take_XX.wav`, `lyrics.ta.txt`, `brief.yaml`, `job.json`.
-- **Output:** `transcripts\take_XX.json` (what whisper heard, word by word, with times), `scores.csv`, `scores.json`, `report.md` (pre-master version).
+- **Output:** `transcripts\<hash>_<size>.json` (what whisper heard, word by word, with times; named after the audio's hash so a new take is always transcribed again), `scores.csv`, `scores.json`, `report.md` (pre-master version), and the verdict in `run.json`.
 - **Module:** `paattu/score.py` (whisper and the maths), `paattu/audio.py` (loudness, peak, silence through ffmpeg).
 - **What can go wrong:** low recall even when the singing sounds fine. Whisper is not perfect on sung Tamil. Details and fixes are in [06_QUALITY_SCORING.md](06_QUALITY_SCORING.md).
 
 ## Stage 5: pick
 
-- **What it does:** you choose one take. `make` and `resume` show the top 3 and suggest the best. With `--yes`, the best is picked automatically. With the `pick` command you give the number yourself.
-- **Why:** the score is a guide. Your ears decide.
+- **What it does:** you choose one take. `make` and `resume` first offer to play the top takes and ask your 1–5 ratings (also available as `python -m paattu listen RUN`); rated takes then rank first. They show the top 3 and suggest the best. With `--yes`, the best is picked automatically. With the `pick` command you give the number yourself.
+- **Why:** the score is a guide. Your ears decide, and your ratings are saved in `run.json`.
 - **Output:** `run.json` gets `"picked": 2` (for example).
 
 ## Stage 6: post-processing (mastering)
@@ -131,7 +132,7 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
 
 ## Stage 7: preview
 
-- **What it does:** cuts a 20-second sample from about a quarter of the way into the song. It adds a beep (or your own voice tag, if `templates\voice_tag.wav` exists) every 6 seconds and saves it as a low-quality 96 kbps MP3.
+- **What it does:** cuts a 20-second sample starting at the **first chorus** (found from whisper's word times; about a quarter of the way into the song if the chorus is not found). It adds a beep (or your own voice tag, if `templates\voice_tag.wav` exists) every 6 seconds and saves it as a low-quality 96 kbps MP3.
 - **Why:** you can send it to the customer before payment without giving away the full song.
 - **Output:** `final\preview.mp3`.
 - **Module:** `paattu/preview.py` (`make_preview`).
@@ -146,7 +147,7 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
 
 ## Stage 9: report
 
-- **What it does:** writes `report.md`: the brief summary, the backend and seed, generation times, the ranked takes table, and (after pick) the quality bar of the final master with an **Overall: PASS** or **FAIL**.
+- **What it does:** writes `report.md`: the brief summary, the backend and seed, generation times, the ranked takes table (with strict and lenient recall and your rating), and (after pick) the quality bar of the final master with an **Overall: PASS** or **FAIL**. The decision itself is stored in `run.json["verdict"]`, which `runs`, `report` and `pick` read.
 - **Module:** `paattu/report.py` (`write_report`, `quality_bar`, `verdict`).
 - It is written twice: once after scoring ("pre-master" status) and again after pick (final verdict).
 

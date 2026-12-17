@@ -15,7 +15,13 @@ This page is for reading and changing the code. All program code is in `paattu\`
 ```mermaid
 flowchart LR
     main[__main__.py] --> cli[cli.py<br/>doctor, presets, new-brief]
-    cli --> clip[cli_pipeline.py<br/>lyrics, generate, score, pick,<br/>make, resume, report, runs,<br/>local-test, space-info]
+    cli --> clip[cli_pipeline.py<br/>lyrics, generate, score, listen, pick,<br/>make, resume, report, runs,<br/>local-test, space-info]
+    cli --> clis[cli_speed.py<br/>server, batch]
+    clis --> clip
+    clis --> server[server.py]
+    gen --> server
+    gen --> timings[timings.py]
+    clip --> listen[listen.py]
     cli --> config[config.py]
     cli --> brief[brief.py]
     cli --> presets[presets.py]
@@ -41,6 +47,7 @@ flowchart LR
     video --> audio
     video --> score
     gen -- subprocess --> cg[notebooks/colab_generate.py<br/>runs in acestep-venv]
+    server -- folder queue --> cg
     gen -- gradio_client --> space[(HF Space)]
     cg --> ace[(ACE-Step 1.5)]
     config -.used by almost all.- clip
@@ -103,6 +110,9 @@ Makes `python -m paattu` work. It calls `config.setup_console()` (UTF-8 output) 
 | `Run.last_stage()`, `next_stage()` | For `runs`, `report` and `resume`. |
 | `create_run(brief, src)` | Makes `runs\<YYYYMMDD-HHMMSS>_<slug>\`, saves `brief.yaml` and `brief.source.yaml`. |
 | `open_run(ref)` | Finds a run by path, name, or unique part of the name. |
+| `Run.missing_takes()` | Take numbers in `job.json` that have no wav yet (resume makes only these). |
+| `Run.archive_outputs(replace)` | Moves takes, transcripts, scores, report, `lyric_timing.json` and `final\` to `archive\<time>\` (or deletes them), and clears `verdict`/`ratings`/`picked` from `run.json`. |
+| `quote_path(p)`, `short_ref(run)` | Paths quoted when they contain spaces; the shortest unique id (`123731`) for "Next:" hints. |
 | `list_runs()`, `latest_run()` | Sorted by folder name (= by time). |
 
 ### `lyrics.py`: lyrics
@@ -110,7 +120,8 @@ Makes `python -m paattu` work. It calls `config.setup_console()` (UTF-8 output) 
 | name | what it does |
 |---|---|
 | `Lyrics` | Result: `tamil`, `tanglish`, `name_tamil`, `title`, `backend`, `raw`. |
-| `build_prompt(brief)` | The full LLM prompt: brief, structure with line counts, 8 rules, optional style sample, JSON output format. |
+| `build_prompt(brief)` | The full LLM prompt: brief, structure with line counts, 8 rules, the `SHORT_RULES` block for short songs, optional style sample, JSON output format. |
+| `manual_reason()` | Why manual mode was chosen ("LYRICS_BACKEND=manual" or "no LLM key found"), for the paste message. |
 | `few_shot_example(brief)` | Reads `templates\lyrics\<preset>.txt` for 4 presets. |
 | `RESPONSE_TEMPLATE` | The `#` comment block written into a new `response.txt`. |
 | `strip_comments`, `has_content` | Ignore `#` lines. |
@@ -132,6 +143,7 @@ Makes `python -m paattu` work. It calls `config.setup_console()` (UTF-8 output) 
 | `check_sections` | Tag rules and structure warning. |
 | `count_name` | Counts the name in lines (Tamil: substring; Latin: word start). |
 | `line_balance` | Syllable spread per section. |
+| `MAX_LINE_SYLLABLES`, `SHORT_MAX_LYRIC_SECTIONS` | 10 and 3: the long-line and short-song warnings in `run_qa(..., length=)`. |
 | `english_ratio` | Share of Latin-letter words not in the allowlist. |
 | `load_phrases` | Reads `banned_phrases.txt` / `english_allowlist.txt`. |
 | `qa_run(run, brief)` | Runs `run_qa` on a run folder and writes `qa.json`. |
@@ -145,18 +157,21 @@ Makes `python -m paattu` work. It calls `config.setup_console()` (UTF-8 output) 
 | `syllables_tamil`, `syllables_latin`, `syllables` | Syllable counts (Tamil letters, or Latin vowel groups). |
 | `parse_sections(text)` | `[(tag, [lines])]`. Lines before any tag get the tag `""`. |
 | `transliterate_name(latin)` | Guesses Tamil spellings of an English-letter name (`Karthik` → `கார்த்திக்`, ...). A small rule table, up to 256 variants. |
+| `romanize(text)`, `phonetic_key(word)`, `latin_keys(text)` | Tamil → Latin letters (காலை → kaalai), and simple sound keys for comparing Tanglish with a Tamil transcript. |
+| `LENIENT_MAP`, `lenient(text)` | The sound-alike folding table (ள/ழ→ல, ண/ந→ன, ற→ர, long vowels → short) for lenient recall. |
 
 ### `generate.py`: music backends
 
 | name | what it does |
 |---|---|
 | `DEFAULT_MODEL` | `local`: `acestep-v15-turbo`. `hf_space` and `colab`: `acestep-v15-xl-turbo`. |
-| `caption_for(brief)` | Style tags + mood + voice, de-duplicated, at most 512 characters. |
+| `caption_for(brief, clarity)` | Style tags + mood + voice (+ `CLARITY_TAGS` with `--clarity`), de-duplicated, at most 512 characters. |
+| `clarity_bpm(bpm)` | 90 % of the tempo, rounded. |
 | `to_model_tags(text)` | `[verse]` → `[Verse]`, `[inst]` → `[Instrumental]`, a blank line between sections. |
 | `ensure_structure_intro` | Adds `[intro]` if the preset starts with one and the lyrics don't. |
-| `build_job(...)` | The `job.json` dictionary. Seeds are `base_seed + i`. |
+| `build_job(..., bpm, clarity)` | The `job.json` dictionary. Seeds are `base_seed + i`. Records `bpm_source` (flag / brief / preset) and `clarity`. |
 | `HFSpaceBackend` | Calls the Space with `gradio_client`. Argument names come from `data\acestep_space_map.yaml` (`build_kwargs`). |
-| `LocalBackend` | Runs the generator script in the ACE-Step venv (details below). |
+| `LocalBackend` | Runs the generator script in the ACE-Step venv (details below), or sends the job to the running worker (`server.py`). Records timings in `model_cache\timings.json`. |
 | `ColabBackend` | Does nothing but say "export only". `job.json` is the export. |
 | `local_env()`, `local_command()` | The environment and command line for the subprocess. |
 | `probe_local()` | Runs the script with `--probe` for `doctor`. |
@@ -185,8 +200,9 @@ Makes `python -m paattu` work. It calls `config.setup_console()` (UTF-8 output) 
 | `word_recall`, `name_heard` | Fuzzy matching with RapidFuzz. |
 | `loudness_score`, `clipping_score`, `silence_score`, `duration_score`, `weighted_total` | The maths from [06_QUALITY_SCORING.md](06_QUALITY_SCORING.md). |
 | `whisper_model()`, `transcribe(path)` | faster-whisper, loaded once. Tamil, word time stamps, beam size 5. |
-| `get_transcript(run, take)` | Cached in `transcripts\`. |
-| `TakeScore`, `score_audio`, `score_run`, `write_scores` | Score every take, sort, write CSV/JSON. |
+| `audio_sha1`, `transcript_path`, `get_transcript(run, take)` | Cached in `transcripts\<sha1>_<size>.json`. |
+| `TakeScore`, `score_audio`, `score_run`, `write_scores` | Score every take (strict + lenient recall; Tanglish-only runs in `latin` mode), sort, write CSV/JSON. |
+| `rating_value`, `rank_rows`, `ranked(run, rows)` | Your `listen` ratings: rated takes first, auto score breaks ties. |
 
 ### `post.py`: mastering
 
@@ -201,7 +217,7 @@ Makes `python -m paattu` work. It calls `config.setup_console()` (UTF-8 output) 
 
 ### `preview.py`
 
-`make_preview(src, dst, ...)`: 20 s from about 25 % into the song, fades, a beep (1 kHz, 0.35 s) or `templates\voice_tag.wav` every 6 s from 0.5 s, a limiter, 96 kbps MP3. `default_start()` picks the start point.
+`make_preview(src, dst, ..., chorus_at)`: 20 s from the first chorus (`chorus_at`, from `video.chorus_start`) or about 25 % into the song, fades, a beep (1 kHz, 0.35 s) or `templates\voice_tag.wav` every 6 s from 0.5 s, a limiter, 96 kbps MP3. `default_start()` picks the start point.
 
 ### `video.py`
 
@@ -213,7 +229,9 @@ Makes `python -m paattu` work. It calls `config.setup_console()` (UTF-8 output) 
 | `build_timed_lines` | Adds the Tanglish sub-line, shifts times by the trimmed lead silence, shows each line 0.15 s early. |
 | `build_ass(...)` | Writes an ASS subtitle file with Main/Sub/Title styles. |
 | `render_video(...)` | ffmpeg: background (colour or picture) + subtitles + audio → H.264 MP4 at 30 fps. |
-| `render_videos(run, take_n, audio)` | Both formats, plus `lyric_timing.json`. |
+| `render_videos(run, take_n, audio)` | Both formats. |
+| `lyric_texts(run, brief)`, `timed_lines_for(...)` | Which lyrics are shown (works with only Tanglish), and the timing cached in `lyric_timing.json` by audio hash. |
+| `first_chorus_start`, `chorus_start(run, take_n, audio)` | When the first matched `[chorus]` line starts, for the preview. |
 
 ### `report.py`
 
@@ -222,10 +240,22 @@ Makes `python -m paattu` work. It calls `config.setup_console()` (UTF-8 output) 
 | `quality_bar(row, instrumental, mastered)` | The PASS/FAIL checks as `(name, value, ok)`. |
 | `verdict(checks)` | PASS if nothing failed and at least one check applied. |
 | `generation_section(run)` | The "Generation" part from `takes\meta.json`. |
-| `write_report(run, scores, final, picked)` | Writes `report.md`. |
-| `report_result(run)` | The short result for `runs`. It reads `report.md` text. |
+| `write_report(run, scores, final, picked)` | Writes `report.md` and saves the verdict. |
+| `save_verdict`, `annotate_scores`, `run_verdict` | The verdict in `run.json` and per take in `scores.json`; old runs get it derived once. |
+| `lenient_would_pass(row)` | Strict recall < 70 % ≤ lenient. |
+| `report_result(run)` | The short result for `runs`, from `run.json["verdict"]`. |
 
-### `cli.py` and `cli_pipeline.py`
+### `server.py`, `timings.py`, `listen.py`
+
+| name | what it does |
+|---|---|
+| `server.start`, `stop`, `status`/`describe` | Start the worker (detached, `colab_generate.py --serve`), stop it with a flag file (or kill with `--force`), show its state. |
+| `server.is_running`, `is_idle` | Process alive **and** heartbeat younger than 30 s; idle = a model is loaded. |
+| `server.submit`, `wait_done`, `cancel` | Queue a job, follow its log until `done\<id>.json` appears, ask it to stop after the current take. |
+| `timings.record_meta`, `estimate`, `eta_text` | Append take/load times from `meta.json`; median time of recent takes of a similar length (else seconds per second of music × duration), + median load → "ETA ~ N min". |
+| `listen.play`, `ask_rating`, `parse_rating` | Open a wav in the default player; ask 1–5 (Enter skips). |
+
+### `cli.py`, `cli_pipeline.py` and `cli_speed.py`
 
 Each command is a function with `@app.command()`. The real work is in `do_lyrics`, `do_generate`, `do_score`, `do_pick` and `continue_pipeline`, so `make` and `resume` reuse the same code as the single commands. Other important helpers:
 
@@ -234,7 +264,10 @@ Each command is a function with `@app.command()`. The real work is in `do_lyrics
 | `approve_lyrics(...)` | The QA + approval loop (`y` / `r` / `q`, `--yes`, `--override-qa`). |
 | `write_lyrics_into(run, brief)` | Parses an existing `response.txt`, or calls `generate_lyrics`. |
 | `resume_on_stop(run)` | A `with` block that prints the `resume` command when something fails or you press Ctrl+C. |
-| `continue_pipeline(run, ...)` | Runs every stage that is not done yet. Used by `make` and `resume`. |
+| `continue_pipeline(run, ...)` | Runs every stage that is not done yet. Used by `make` and `resume`. Makes only the missing takes when a batch stopped part-way. |
+| `do_listen(run, top)` | Plays and rates takes, re-ranks, rewrites the report. |
+| `cmd_for`, `print_next`, `eta_line` | Paste-ready "Next:" hints; the ETA line. |
+| `batch` (in `cli_speed.py`) | Phase 1 lyrics/approval for all, phase 2 generation through the worker, phase 3 scoring + summary. |
 | `_fail(msg)` | Prints a red `ERROR:` and exits with code 1. |
 
 ---
@@ -277,14 +310,24 @@ What `colab_generate.py` does inside the ACE-Step venv:
    - any other error → the take is skipped.
 8. Frees GPU memory between takes. Writes `meta.json`. Exit code 0 if at least one take was made, 1 if none, 2 for a bad job file or no GPU.
 
-Useful flags for testing the script by hand (in the ACE-Step venv): `--probe` (health JSON), `--dry-run` (plan only, no GPU), `--only 1,3` (only some takes), `--vram-gb 4` (pretend VRAM size), `--dtype`.
+Useful flags for testing the script by hand (in the ACE-Step venv): `--probe` (health JSON), `--dry-run` (plan only, no GPU), `--only 1,3` (only some takes), `--vram-gb 4` (pretend VRAM size), `--dtype`, `--serve DIR` (persistent worker), `--idle-minutes N`.
+
+### The persistent worker (`--serve`)
+
+`python -m paattu server start` runs the same script as `colab_generate.py --serve model_cache\server`. The `serve()` loop:
+
+1. Writes `server.json` (pid, state, model, heartbeat). A background thread refreshes the heartbeat every 5 s, also during a long take.
+2. Watches `queue\` for `<id>.json` requests (`{"job", "out_dir", "only"}`), oldest first, and moves the one it takes to `running\`.
+3. `serve_request` loads the model only if none is loaded or a different one is asked for, then runs `run_job` (the same OOM ladder) with a cancel check before every take (`cancel\<id>`). Its log goes to `logs\<id>.log`, which the client follows. Meta is merged like a normal run (`load_seconds` is 0 when the model was already loaded).
+4. Writes `done\<id>.json` (`done`, `cancelled` or `error`). A bad request never stops the worker.
+5. Stops on the `stop` flag file, or after `--idle-minutes` without work.
 
 ---
 
 ## Tests
 
 ```powershell
-python -m pytest                  # all 167 tests, about 30 s
+python -m pytest                  # all tests, about 40 s
 python -m pytest tests\test_lyrics_qa.py        # one file
 python -m pytest -k name                         # tests whose name contains "name"
 python -m pytest -x                              # stop at the first failure
@@ -307,6 +350,10 @@ No GPU, no internet, no ACE-Step and no API keys are needed. LLM calls, the Spac
 | `test_audio_post.py` | Analysis, mastering hits -14 LUFS, preview length/bitrate/watermark, rebalance. |
 | `test_video_report.py` | ASS times, line alignment, gap filling, quality bar. |
 | `test_cli.py` | `--help`, `presets`, `doctor`, invalid brief. |
+| `test_m1_fixes.py` | v0.2 fixes: transcript/timing cache by hash, archive and `--replace`, Tanglish-only scoring and videos, short ids and quoted hints, partial takes and resume of missing takes, verdict in `run.json`, `new-brief` re-asking, requirements/.env/notebook checks, manual-mode message. |
+| `test_m3_tamil.py` | Tamil default, short-song prompt and QA warnings, `--bpm`/`--clarity`, lenient matching (with the docs/06 transcript), `listen` ratings and ranking, chorus-start preview. |
+| `test_m4_speed.py` | Worker loop with a fake engine (model reuse, reload, cancel, stop, idle timeout, bad requests), client liveness, LocalBackend routing, `batch`, ETA maths. |
+| `test_docs.py` | docs/03's option reference matches `--help`. |
 
 ---
 
@@ -399,4 +446,4 @@ python scripts\build_colab_notebook.py
 python -m pytest tests\test_colab.py
 ```
 
-The notebook embeds a copy of the script, and a test fails if they differ. The notebook first downloads the script from GitHub, from the branch set in `GITHUB_BRANCH` in `scripts\build_colab_notebook.py` (`rebuild-v0.1` now), so **push** your change before using Colab.
+The notebook embeds a copy of the script, and a test fails if they differ. The notebook first downloads the script from GitHub, trying the branches in `GITHUB_BRANCHES` in `scripts\build_colab_notebook.py` in order (`main`, then `rebuild-v0.1`), and uses its embedded copy if neither works. So **push** your change (to `main`) before using Colab.

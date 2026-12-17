@@ -307,6 +307,10 @@ Do the same for `acestep-venv`, `model_cache` or `tools` if they were added. If 
 | `takes.zip belongs to run 'X', not 'Y'` | The zip was imported into the wrong run. | Run the command that the message prints. |
 | `takes.zip was made from an older job.json of this run` | `generate --backend colab` was run again (new seeds) after the Colab job. | Upload the current `job.json` to Colab and generate again. |
 | `... not found (also looked in C:\Users\...\Downloads; takes*.zip there: none)` | The zip is somewhere else. | Give the full path: `--import "D:\somewhere\takes.zip"`. |
-| Scores look the same after regenerating | Whisper transcripts are cached by file name (`transcripts\take_01.json`) and reused for the new takes. | Delete `runs\<run>\transcripts\` and run `score` again. |
-| `Next:` command fails with `Got unexpected extra argument` | The hint printed a path with a space and no quotes. | Use the short name: `python -m paattu score 123731`. |
+| `N of M takes were made; missing: take_03.` | One take failed (out of memory, Space error, Ctrl+C). The finished takes are kept. | `python -m paattu resume <run>` makes only the missing takes, with the same seeds. |
+| `Archived the previous takes ... to ...\archive\<time>` | Not an error: regenerating keeps the old takes. | Delete `RUN\archive\` when you don't need them. `--replace` deletes instead of archiving. |
+| `server: not running (stale)` in `server status` | The worker crashed or the PC slept; its heartbeat is older than 30 s. | paattu ignores it and loads the model itself. `python -m paattu server start` starts a fresh one; read `model_cache\server\server.log` for the reason. |
+| `the worker stopped before finishing request ...` | The worker was stopped (`server stop --force`, idle timeout, crash) during a job. | `python -m paattu resume <run>` makes the missing takes. |
+| PC is slow while nothing is generating | The worker keeps about 10 GB of RAM while it runs. | `python -m paattu server stop`. It also stops by itself after 120 idle minutes. |
+| `FAIL (lenient: pass)` in `runs` | Strict recall < 70 % but lenient recall passes: the misses are sound-alike letters. | Listen (`python -m paattu listen <run>`); see [06_QUALITY_SCORING.md](06_QUALITY_SCORING.md). |
 | Whisper scoring is very slow | Whisper runs on the CPU (no torch CUDA in `.venv`). | Normal: about 1 to 2 minutes per minute of audio. Leave it running. |

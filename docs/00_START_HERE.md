@@ -65,13 +65,19 @@ This assumes the setup in [04_SETUP_AND_CONFIG.md](04_SETUP_AND_CONFIG.md) is al
    python -m paattu doctor
    ```
 
-6. Make a whole song from the example birthday brief:
+6. Start the ACE-Step worker once per session, so the model (about 6 minutes to load) stays loaded for every song you make today:
 
    ```powershell
-   python -m paattu make briefs\example_birthday.yaml --takes 2
+   python -m paattu server start
    ```
 
-7. Follow the screen. With your current `.env` (`LYRICS_BACKEND=manual`) this happens:
+7. Make a whole song from the example birthday brief (`--clarity` sings 10 % slower with clearer diction):
+
+   ```powershell
+   python -m paattu make briefs\example_birthday.yaml --takes 2 --clarity
+   ```
+
+8. Follow the screen. With your current `.env` (`LYRICS_BACKEND=manual`) this happens:
    1. Notepad opens `prompt.txt` and `response.txt`.
    2. Copy all of `prompt.txt` into any free chatbot (Gemini, ChatGPT, Claude...).
    3. Paste the chatbot's reply into `response.txt`, below the lines that start with `#`. Save.
@@ -79,25 +85,33 @@ This assumes the setup in [04_SETUP_AND_CONFIG.md](04_SETUP_AND_CONFIG.md) is al
    5. The lyrics and the QA result are printed. QA means "quality assurance": an automatic check of the lyrics. Type `y` to approve.
    6. Wait while the takes are generated (about 11 minutes for 2 takes including the model load, or about 5 minutes if the server is already running; an ETA line tells you).
    7. Wait while the takes are scored (about 2 to 4 minutes on the CPU).
-   8. A table of the top takes appears. Press **Enter** to accept the best one, or type another take number.
-   9. The song is mastered, and the preview and videos are made.
+   8. paattu asks "Listen to the top takes and rate them now?". Press Enter: each take opens in your music player, and you rate **clarity** and **overall** from 1 to 5. Your ratings decide the ranking.
+   9. A table of the top takes appears. Press **Enter** to accept the best one, or type another take number.
+   10. The song is mastered, and the preview (starting at the first chorus) and videos are made.
 
-8. Read the result:
+9. Read the result:
 
    ```powershell
    python -m paattu report
    ```
 
-9. Open the files:
+10. Open the files, and stop the worker when you are done for the day (it frees about 10 GB of RAM):
 
    ```powershell
    explorer runs
+   python -m paattu server stop
    ```
 
 **If it stops** for any reason (you pressed `q`, a crash, you closed the window), it prints a `resume` command. Run it to carry on from where it stopped, for example:
 
 ```powershell
 python -m paattu resume 123731
+```
+
+**Several songs?** Write one brief per song (`python -m paattu new-brief`), then let `batch` do the waiting: it asks for all the lyrics approvals first, then generates every song unattended and scores them:
+
+```powershell
+python -m paattu batch briefs\order_*.yaml --takes 2 --clarity
 ```
 
 ## Map of the docs
