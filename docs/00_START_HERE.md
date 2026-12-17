@@ -37,7 +37,7 @@ The run folder also has `report.md`, a short report that says **PASS** or **FAIL
 
 This assumes the setup in [04_SETUP_AND_CONFIG.md](04_SETUP_AND_CONFIG.md) is already done on your PC (it is, on your GTX 1650 PC).
 
-**Be honest with yourself about time:** on the GTX 1650 one 60-second take takes about **6 to 10 minutes** to make. Your real run `20261216-123731_birthday-priya` made 2 takes in 24 minutes. So use `--takes 2` while you learn.
+**Be honest with yourself about time:** on the GTX 1650 the model needs about **6 minutes to load**, then one 60-second take takes about **2 to 3 minutes** with other apps closed (measured: 132 s), or 6 to 10 minutes if a browser is open and RAM runs out (your first real run made 2 takes in 24 minutes). Close other apps, use `--takes 2` while you learn, and start `python -m paattu server start` once per session so the model loads only once.
 
 1. Open **PowerShell** (or the Terminal tab in PyCharm).
 
@@ -77,7 +77,7 @@ This assumes the setup in [04_SETUP_AND_CONFIG.md](04_SETUP_AND_CONFIG.md) is al
    3. Paste the chatbot's reply into `response.txt`, below the lines that start with `#`. Save.
    4. Press **Enter** in PowerShell.
    5. The lyrics and the QA result are printed. QA means "quality assurance": an automatic check of the lyrics. Type `y` to approve.
-   6. Wait while the takes are generated (about 20 to 25 minutes for 2 takes).
+   6. Wait while the takes are generated (about 11 minutes for 2 takes including the model load, or about 5 minutes if the server is already running; an ETA line tells you).
    7. Wait while the takes are scored (about 2 to 4 minutes on the CPU).
    8. A table of the top takes appears. Press **Enter** to accept the best one, or type another take number.
    9. The song is mastered, and the preview and videos are made.

@@ -113,6 +113,16 @@ cd "$B\Main_content"
 
 ACE-Step's own settings make uv pick **torch 2.7.1+cu128** on Windows. That build needs an NVIDIA driver that supports **CUDA 12.8 or newer**. Check with `nvidia-smi` (top right: "CUDA Version: 12.8" or higher). If it is lower, update the NVIDIA driver.
 
+**Checked on your PC (2026-12-17):** torch **2.7.1+cu128**, built for CUDA **12.8**. The venv was made by uv, so it has **no pip**: `acestep-venv\Scripts\python -m pip show torch` fails with "No module named pip". Check the version like this instead:
+
+```powershell
+& "F:\AI automation\paattu-studio\acestep-venv\Scripts\python.exe" -c "import torch; print(torch.__version__, torch.version.cuda)"
+# 2.7.1+cu128 12.8
+& "$B\tools\uv\uv.exe" pip show --python "$B\acestep-venv\Scripts\python.exe" torch
+```
+
+(The Colab notebook installs torch **2.10.0** into its own venv on Google's machine. That doesn't affect your PC.)
+
 **Important:** never run `git clone` for ACE-Step **inside** `Main_content`. See "git embedded repo" in [08_TROUBLESHOOTING.md](08_TROUBLESHOOTING.md).
 
 ### Step 6: fill in `.env`
@@ -136,7 +146,24 @@ python -m paattu doctor
 python -m paattu local-test
 ```
 
-The first `local-test` downloads the 10.1 GB of weights into `model_cache\checkpoints` (about 45 minutes at 5 MB/s). Then it makes a 30-second take. Measured on your PC: 534 s to generate, 977 s in total including about 6 minutes of model loading, VRAM peak 3.47 GB.
+The first `local-test` downloads the 10.1 GB of weights into `model_cache\checkpoints` (about 45 minutes at 5 MB/s). Then it makes a 30-second take.
+
+Measured on your PC (instrumental, 8 steps, other apps closed):
+
+| test | model load | generating the take | wall clock | VRAM peak |
+|---|---|---|---|---|
+| very first `local-test` (16 Dec 2026, right after the download) | ~6 min | 534 s | 977 s | 3.47 GB |
+| `local-test --duration 30` (17 Dec 2026) | 393 s | **135 s** | 556 s | 3.47 GB |
+| `local-test --duration 60` (17 Dec 2026, straight after) | 333 s | **132 s** | 502 s | 3.50 GB |
+| your real song run 123731 (16 Dec, 2 × 60 s with vocals, browser open) | 407 s | 629 s, 383 s | 24 min | 3.7 GB |
+
+**Why the first run was so much slower:** three one-time or avoidable costs, not the GPU itself.
+
+1. **Cold disk cache.** The first time, all 10 GB of weights are read from the disk. The next load can take part of them from Windows' file cache in RAM. That is also why the 60 s test loaded 60 s faster than the 30 s test just before it.
+2. **RAM pressure.** The generator needs about **10.3 GB of RAM** (working set) and commits about **18 GB** (more than the 15.9 GB your PC has, so the rest goes to the page file). During both tests the PC's RAM was **15.8 of 15.9 GB** full. With a browser or other apps open, Windows pages the offloaded model to disk while generating, and each take gets 3 to 5 times slower (629 s and 383 s in the real run vs 132 s today). Close other apps before generating.
+3. **Warm-up.** The first take after a load pays for CUDA kernel setup and memory allocation. In the real run, take 1 needed about 9 minutes of diffusion and take 2 about 5.
+
+Song length matters little on this PC (30 s and 60 s took the same time): moving the offloaded weights between RAM and the GPU costs more than the music itself. The fix for the load time is the persistent worker: `python -m paattu server start` loads the model once and keeps it (see [03_COMMANDS.md](03_COMMANDS.md#server)).
 
 ### Step 8 (optional): demucs for `--stems`
 
@@ -211,8 +238,8 @@ A **backend** is the place where ACE-Step actually runs.
 - **How:** paattu starts `acestep-venv\Scripts\python.exe notebooks\colab_generate.py ...` and waits.
 - **Model:** `acestep-v15-turbo` (2 billion parameters, "2B"), the version that fits in 4 GB.
 - **4 GB settings used automatically:** the text encoder, VAE and main model (DiT) wait in normal RAM and move to the GPU only while they are needed ("CPU offload"). The weights are stored as 8-bit numbers ("int8 quantisation"). One take at a time. bfloat16 numbers (fp16 made silent takes on the GTX 1650).
-- **Speed on your GTX 1650:** about 7 minutes to load the model, then 6 to 10 minutes per 60 s take.
-- **Limits:** slow. Needs about 16 GB of RAM because of the offload. Close Chrome, Discord and the NVIDIA overlay (they use 1 to 1.5 GB of VRAM).
+- **Speed on your GTX 1650:** 5.5 to 7 minutes to load the model (once per run, or once per session with `server start`), then about **2.2 minutes per take** with other apps closed (measured 132 s for 60 s of music), or 6 to 10 minutes per take when RAM is short and Windows pages to disk.
+- **Limits:** the generator uses about **10.3 GB of RAM** (16 GB installed, 15.9 GB usable on your PC) because of the offload, and commits about 18 GB including the page file. Close Chrome, Discord and the NVIDIA overlay: they use RAM and 1 to 1.5 GB of VRAM.
 - **Good for:** everyday use. Free, no limits, private.
 
 ### 2. `hf_space`: the official online demo

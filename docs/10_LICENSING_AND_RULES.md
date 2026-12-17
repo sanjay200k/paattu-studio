@@ -15,6 +15,24 @@
 
 ### ACE-Step 1.5: MIT licence
 
+**Verified per component on 2026-12-17.** Sources: the files on your PC, plus the Hugging Face API. The HF repos `ACE-Step/...` now redirect to `ACE-Music/...`.
+
+| component (folder in `model_cache\checkpoints\`) | what paattu uses it for | licence found | where it is stated | commercial use |
+|---|---|---|---|---|
+| ACE-Step 1.5 **code** (`ACE-Step-1.5\`, commit 2e59c9d) | the generator imports it | **MIT** | `ACE-Step-1.5\LICENSE` file ([GitHub](https://github.com/ACE-Step/ACE-Step-1.5/blob/main/LICENSE)) | yes |
+| **DiT** 2B turbo (`acestep-v15-turbo\`) | makes the music | **MIT** | repo-level licence tag + model card `checkpoints\README.md` ([HF: ACE-Music/Ace-Step1.5](https://huggingface.co/ACE-Music/Ace-Step1.5)). No licence file inside the folder. | yes |
+| **VAE** (`vae\`) | turns latents into audio | **MIT** | the same repo-level tag/model card as the DiT. No licence file inside the folder. | yes |
+| **Text encoder** (`Qwen3-Embedding-0.6B\`) | encodes caption + lyrics | **MIT** in the ACE-Step repo. The upstream model is **Apache-2.0** | ACE-Step repo tag; upstream [HF: Qwen/Qwen3-Embedding-0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) (`license: apache-2.0`) | yes. Apache-2.0 allows commercial use. If you ever **redistribute the weights**, keep Qwen's licence and notice with them. paattu doesn't redistribute them. |
+| **LM** (`acestep-5Hz-lm-1.7B\`) | downloaded only because ACE-Step checks for it. paattu runs **DiT-only** (`thinking=False`), so the LM is never used to make a song | **MIT** in the ACE-Step repo. The card says "Pretrain from **Qwen3-1.7B**", which is **Apache-2.0** | ACE-Step model card table; upstream [HF: Qwen/Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) (`license: apache-2.0`, LICENSE file) | yes (same Apache-2.0 note) |
+| **DiT XL turbo** (only on Colab / HF Space) | the bigger model | **MIT** | repo-level tag ([HF: ACE-Music/acestep-v15-xl-turbo](https://huggingface.co/ACE-Music/acestep-v15-xl-turbo)) | yes |
+
+Result: **every component is MIT or Apache-2.0, and both allow commercial use.** Nothing is non-commercial, so there is no red warning.
+
+What could not be verified:
+- The four checkpoint folders have **no licence file of their own**. The only statement that covers them is the repo-level `license: mit` tag and the model card. That is normal on Hugging Face, but it is a single source.
+- The model card says the training data is "licensed, royalty-free and synthetic". That is ACE-Step's own claim. paattu cannot check it.
+- The weights downloaded to your PC have no checksums recorded against a licence. If the HF repo's licence ever changes, it applies to new downloads. Keep this table's date in mind.
+
 - ACE-Step 1.5's **code and model weights** are released under the **MIT licence**. MIT is one of the most permissive licences: you may use, change and sell, including commercially. The main condition is that the licence notice stays with copies of the software itself.
 - MIT says nothing that limits what you do with the **music you generate**. That is why ACE-Step is the only music model this project uses.
 - The pipeline writes "ACE-Step 1.5 (MIT)", the model name and the seed into the comment tag of every `final.wav` and `final.mp3`. That is a useful record of how each song was made.

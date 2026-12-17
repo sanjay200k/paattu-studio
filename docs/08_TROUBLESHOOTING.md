@@ -230,7 +230,7 @@ ERROR: Package 'ace-step' requires a different Python: 3.13.x not in '<3.13,>=3.
 - `ERROR: local generation produced no takes (exit 1). Last log lines: ...`
 - The PC freezes or is very slow during "loading acestep-v15-turbo".
 
-**Cause:** 4 GB of VRAM is the bare minimum for ACE-Step. Other programs also use VRAM: Chrome, Edge, Discord and the NVIDIA overlay use 1 to 1.5 GB. Because of the CPU offload, the model also needs several GB of normal RAM. If RAM is full, Windows swaps to disk and everything crawls.
+**Cause:** 4 GB of VRAM is the bare minimum for ACE-Step. Other programs also use VRAM: Chrome, Edge, Discord and the NVIDIA overlay use 1 to 1.5 GB. Because of the CPU offload, the generator also needs about 10.3 GB of normal RAM (measured; your PC has 16 GB installed, 15.9 GB usable). If RAM is full, Windows swaps to disk and everything crawls: a take that needs 132 s with apps closed took 383 to 629 s in your first real run.
 
 **Fix**
 1. Close Chrome/Edge, Discord, games, the NVIDIA overlay (GeForce Experience → Settings → In-game overlay: off) and other heavy apps.

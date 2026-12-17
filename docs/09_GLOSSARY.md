@@ -74,7 +74,7 @@ Every technical word used in these docs, in plain English. Sorted A to Z.
 | **QA** | "Quality assurance": automatic checks. Lyrics QA checks lyrics before generation. |
 | **quality bar** | paattu's fixed PASS/FAIL rules for a finished song. |
 | **quota** | A limit on how much of a free service you may use in a time period (Space GPU seconds, Colab GPU hours, API calls). |
-| **RAM** | The computer's normal working memory (16 GB on your PC). Not the same as VRAM. |
+| **RAM** | The computer's normal working memory (16 GB installed on your PC, 15.9 GB usable by Windows). Not the same as VRAM. |
 | **recall** | The share of lyric words that whisper recognised in a take. 0.70 (70 %) is the bar. |
 | **resume** | Continue a run from the last finished stage. |
 | **run / run folder** | One song attempt: a folder in `runs\` with everything about it. |
