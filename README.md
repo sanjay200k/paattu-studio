@@ -11,6 +11,8 @@ brief.yaml ─► lyrics (LLM or manual paste) ─► lyrics QA ─► ACE-Step 
 
 ## Quick start (Windows, PowerShell)
 
+Type these in **PyCharm's Terminal tab**. The terminal is only for commands: briefs, lyrics and Tamil text go into files. Read the [golden rules](docs/00_START_HERE.md#golden-rules) first.
+
 ```powershell
 cd "F:\AI automation\paattu-studio\Main_content"
 .venv\Scripts\Activate.ps1
@@ -18,9 +20,10 @@ chcp 65001
 python -m paattu doctor
 python -m paattu server start                      # once per session: keeps ACE-Step loaded
 python -m paattu new-brief                         # answer the questions -> briefs\<name>.yaml
-python -m paattu make briefs\example_birthday.yaml --takes 2 --clarity
+python -m paattu make briefs\birthday-divya.yaml --takes 2 --clarity
 python -m paattu listen <run id>                   # rate the takes 1-5 (rated takes rank first)
 python -m paattu pick <run id> <take>
+python -m paattu deliver <run id>                  # runs\<run>\deliver\: files to send + WhatsApp messages
 python -m paattu server stop                       # frees ~10 GB of RAM
 ```
 

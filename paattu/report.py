@@ -120,12 +120,24 @@ def generation_section(run) -> list[str]:
     return out
 
 
+def _bpm_text(run, brief) -> str:
+    """The tempo the takes were made at (job.json), e.g. '99 (clarity, from 110)'."""
+    job = run.read_json(run.job_file) if run.job_file.exists() else {}
+    bpm = job.get("bpm")
+    if not bpm:
+        return str(brief.effective_bpm)
+    if job.get("clarity") and bpm != brief.effective_bpm:
+        return f"{bpm} (clarity, from {brief.effective_bpm})"
+    return str(bpm)
+
+
 def write_report(run, scores: list[dict], final: dict | None = None, picked: str | None = None) -> str:
     """scores: rows from score.TakeScore.row(); final: metrics row of the mastered file."""
     brief = run.brief()
     lines = [f"# Run report: {run.name}", "",
              f"- Generated: {datetime.now():%Y-%m-%d %H:%M}",
-             f"- Preset: **{brief.preset}** | length: {brief.length} ({brief.target_seconds} s) | vocal: {brief.vocal} | bpm: {brief.effective_bpm}"]
+             f"- Preset: **{brief.preset}** | length: {brief.length} ({brief.target_seconds} s) | vocal: {brief.vocal} | "
+             f"bpm: {_bpm_text(run, brief)}"]
     if not brief.instrumental:
         lines.append(f"- For: **{brief.recipient_name}** ({brief.occasion}, {brief.relationship})")
     if run.flag("qa_override"):

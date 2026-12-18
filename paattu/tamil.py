@@ -163,6 +163,8 @@ def _word_variants(word: str) -> list[str]:
             cons = list(_CONS[lat])
             if lat == "n" and prev is None:
                 cons = ["ந"] + cons
+            if lat == "d" and prev is None:
+                cons = ["த", "ட"]  # Tamil names: Divya -> திவ்யா, Deepa -> தீபா (ட for English names is 2nd)
             if lat in ("th", "t") and prev is not None and prev[0] == "c":
                 cons = cons + [c + PULLI + c for c in cons]  # Karthik -> ...ர்த்தி...
             if nxt is not None and nxt[0] == "v":

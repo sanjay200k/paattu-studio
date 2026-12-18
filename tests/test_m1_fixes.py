@@ -354,7 +354,7 @@ def test_verdict_derived_for_old_runs(runs_root):
 # ----------------------------------------------------------------------------- 7. new-brief
 def test_new_brief_reasks_invalid_answers(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "BRIEFS_DIR", tmp_path)
-    answers = ["nope", "birthday", "Priya", "", "", "", "", "m1", "m2", "m3", "",
+    answers = ["nope", "birthday", "Priya", "", "", "", "", "", "m1", "m2", "m3", "",  # 4th "": accept Tamil guess
                "english", "tamil", "robot", "male", "long", "short", "fast", "300", "100"]
     r = runner.invoke(app, ["new-brief"], input="\n".join(answers) + "\n")
     assert r.exit_code == 0, r.output

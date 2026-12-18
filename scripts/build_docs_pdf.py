@@ -341,7 +341,7 @@ section.chapter { break-before: page; page-break-before: always; }
 .toc .dots { flex: 1 1 auto; border-bottom: 1px dotted #9aa4ae; margin: 0 4pt; transform: translateY(-3pt); min-width: 12pt; }
 .toc .pn { flex: 0 0 auto; min-width: 18pt; text-align: right; font-variant-numeric: tabular-nums; }
 .toc li.l1 { margin-top: 4pt; font-weight: 700; font-size: 10.6pt; break-after: avoid; }
-.toc li.l2 { padding-left: 16pt; font-size: 9.4pt; line-height: 1.3; }
+.toc li.l2 { padding-left: 16pt; font-size: 9.4pt; line-height: 1.24; }
 /* index */
 .idx { columns: 2; column-gap: 10mm; font-size: 9.4pt; line-height: 1.4; }
 .idx .letter { font-weight: 700; color: var(--accent); margin: 6pt 0 2pt; break-after: avoid; }

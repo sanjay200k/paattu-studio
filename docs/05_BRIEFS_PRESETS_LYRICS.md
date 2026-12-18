@@ -11,13 +11,15 @@ A brief is a YAML file in `briefs\`. YAML rules you need:
 
 Save the file as **UTF-8** (PyCharm and Notepad on Windows 11 do this by default), or the Tamil letters break.
 
+**A brief is a file, not a command.** Write or edit it in PyCharm (or let `new-brief` write it). Never paste YAML into the terminal: PowerShell tries to run each line as a command and prints errors such as `The term 'recipient_name:' is not recognized as the name of a cmdlet`.
+
 ### Every field
 
 | field | needed? | allowed values | default | meaning |
 |---|---|---|---|---|
 | `preset` | **always** | a file name in `presets\` without `.yaml` | – | The music style. See the presets below. |
 | `recipient_name` | vocal songs | any text | – | The name to sing, in English letters, for example `Priya`. Used in the Tanglish chorus check and in the run folder name. |
-| `tamil_name` | optional (recommended) | Tamil script | empty | The same name in Tamil letters, for example `பிரியா`. If given, lyrics QA **requires** it at least twice in each Tamil chorus, and the LLM is told to spell it exactly like this. If empty, paattu guesses Tamil spellings and only **warns** if none is found. |
+| `tamil_name` | optional (recommended) | Tamil script | empty | The same name in Tamil letters, for example `பிரியா`. If given, lyrics QA **requires** it at least twice in each Tamil chorus, and the LLM is told to spell it exactly like this. If empty, paattu guesses Tamil spellings and only **warns** if none is found. Since v0.2.1, `new-brief` shows its guesses when you leave this blank (Divya → `திவ்யா`) and saves the one you accept. |
 | `pronunciation` | optional | any text | `recipient_name` | How to say the name, for example `PREE-yaa`. Goes into the lyrics prompt. |
 | `occasion` | optional | any text | empty | `25th birthday`, `3rd wedding anniversary`, `YouTube channel intro`... |
 | `relationship` | optional | any text | empty | The buyer's relationship to the recipient: `best friend`, `husband`, `channel name`. |
@@ -298,91 +300,80 @@ All lengths now ask for 6–9 syllables per line (it was 6–10).
 
 ### A full worked example
 
-The brief is `briefs\example_birthday.yaml` (Priya, birthday, short). The short birthday structure is `intro, verse, chorus, outro`.
+This is your first real v0.2 song: run `20261218-115951_birthday-divya` (18 Dec 2026). It sounds good by ear.
 
-**1. Start:**
+**1. The brief** (`briefs\birthday-divya.yaml`, made with `new-brief`):
+
+```yaml
+recipient_name: Divya
+tamil_name: ''              # blank in this run; v0.2.1's new-brief would fill திவ்யா
+pronunciation: DIV-yaa
+occasion: 30th birthday
+relationship: sister
+memories:
+- Madurai-la cycle ride
+- first salary treat
+- terrace-la late night pechu
+mood: happy
+preset: birthday
+language: tamil
+length: short
+vocal: female
+```
+
+**2. Start:**
 
 ```powershell
-python -m paattu lyrics briefs\example_birthday.yaml
+python -m paattu make briefs\birthday-divya.yaml --takes 2 --clarity
 ```
 
-Notepad opens `prompt.txt` and `response.txt`.
+paattu shows the run id `115951` in big digits and opens this run's `prompt.txt` and `response.txt`. The prompt asks for the short-song structure: `[intro]` (no lines), `[verse]` 4 lines, `[chorus]` 4 lines, `[outro]` 2 lines.
 
-**2.** Copy all of `prompt.txt` into a chatbot. Paste its reply into `response.txt` below the `#` lines. Here is the reply from your real run, `20261216-123731_birthday-priya`, in format 2:
+**3.** Copy all of `prompt.txt` into a chatbot. Paste **only its reply** into `response.txt`, below the `#` lines. In this run only the Tamil lyrics were pasted (format 3):
 
 ```
+[intro]
 [verse]
-காலை சூரியன் உனக்காக உதிச்சு
-காற்றும் இன்று உன் பெயர் சொல்லுது
-சிரிப்பால நீ வீடு நிரப்புவ
-உன் நாள் இன்று, கொண்டாடுவோம் வா
+சைக்கிள் ஓட்டின மதுரை தெரு
+முதல் சம்பள ட்ரீட் நினைவு
+மாடியில பேசின ராத்திரி
+எல்லாமே இனிக்குது இன்னும்
 [chorus]
-ஹேப்பி பர்த்டே பிரியா, பிரியா
-நூறாண்டு வாழ்க நீ பிரியா
-அன்பும் மகிழ்ச்சியும் உனக்காக
-இந்த பாட்டு உனக்கு மட்டும் தான்
-[verse]
-சின்ன சின்ன கனவுகள் எல்லாம்
-பெரிய பெரிய வெற்றியா மாறணும்
-கை பிடிச்சு நாங்க இருக்கோம்
-என்னைக்கும் உன்னோட நிற்போம்
-[chorus]
-ஹேப்பி பர்த்டே பிரியா, பிரியா
-நூறாண்டு வாழ்க நீ பிரியா
-அன்பும் மகிழ்ச்சியும் உனக்காக
-இந்த பாட்டு உனக்கு மட்டும் தான்
+திவ்யா ஹேப்பி பர்த்டே திவ்யா
+சிரிச்சுக்கிட்டே வாழு திவ்யா
+அக்கா தங்கை அன்பு இது
+இந்த பாட்டு உனக்கு திவ்யா
 [outro]
-பிரியா... வாழ்க வாழ்க
-இந்த நாள் போல் என்னாளும் சந்தோஷம்
-=== TANGLISH ===
-[verse]
-Kaalai sooriyan unakkaaga udhichchu
-Kaatrum indru un peyar solludhu
-Sirippaala nee veedu nirappuva
-Un naal indru, kondaaduvom vaa
-[chorus]
-Happy birthday Priya, Priya
-Nooraandu vaazhga nee Priya
-Anbum magizhchiyum unakkaaga
-Indha paattu unakku mattum dhaan
-[verse]
-Chinna chinna kanavugal ellaam
-Periya periya vetriyaa maaranum
-Kai pidichu naanga irukkom
-Ennaikkum unnoda nirpom
-[chorus]
-Happy birthday Priya, Priya
-Nooraandu vaazhga nee Priya
-Anbum magizhchiyum unakkaaga
-Indha paattu unakku mattum dhaan
-[outro]
-Priya... vaazhga vaazhga
-Indha naal pol ennaalum santhosham
+திவ்யா நீ வாழ்க நூறாண்டு
+எங்க வீட்டு சந்தோஷம் நீ
 ```
 
-Save, and press Enter in PowerShell.
+Save with Ctrl+S, and press the Enter key in the terminal.
 
-**3. Read the QA result.** This is the real `qa.json` result for these lyrics:
+**4. Read the QA result.** This is the real result for these lyrics:
 
 ```
-  warn  tamil: structure ['verse', 'chorus', 'verse', 'chorus', 'outro'] differs from preset ['intro', 'verse', 'chorus', 'outro'] (an instrumental [intro] will be added at generation)
-  warn  tanglish: structure [...] differs from preset [...] (an instrumental [intro] will be added at generation)
-  warn  tanglish: [outro] #5 uneven syllables [5, 10] (spread 5); fix:
-      ( 5) Priya... vaazhga vaazhga
-      (10) Indha naal pol ennaalum santhosham
+Lyrics written by manual: lyrics.ta.txt
+  warn  tanglish: empty (generation uses the other script)
 Lyrics QA passed
 ```
 
-What each line means:
+What it means:
 
-- **Structure warning:** the chatbot wrote two verses and two choruses, but a *short* birthday song expects one of each. That's allowed, but it makes the 60-second take crowded, which is why since v0.2 QA also says "too many sections for a short song" and the prompt asks for 1 verse + 1 chorus + outro. An `[Intro]` is added for the model.
-- **Uneven syllables:** the outro lines have 5 and 10 syllables. They would sing unevenly. A fix: make the first line longer, for example `Priya... vaazhga vaazhga nee` / `பிரியா... வாழ்க வாழ்க நீ`.
-- **No errors:** each chorus has "பிரியா" 3 times and "Priya" 3 times. No banned phrases. 0 % English in the Tamil file (`ஹேப்பி பர்த்டே` is in Tamil letters).
+- **No errors.** The structure is exactly intro, verse, chorus, outro. The chorus has "திவ்யா" 4 times: at the start of line 1 and the end of lines 1, 2 and 4. QA found it with its own spelling guesses, because `tamil_name` was blank.
+- **The only warning:** there is no Tanglish file. That is fine for `language: tamil`. The song is sung from the Tamil script, and the video shows Tamil only.
+- **Syllables** (from `qa.json`): verse 10, 9, 10, 9; chorus 8, 9, 8, 9; outro 8, 8. Even within each section, and none over 10, so no warning. But verse lines 1 and 3 have 10, one more than the 6 to 9 the prompt asks for.
+- **0 % English:** `ஹேப்பி பர்த்டே` and `ட்ரீட்` are English words in Tamil letters.
+- **Personal:** the three memories became the verse (`சைக்கிள் ஓட்டின மதுரை தெரு`, `முதல் சம்பள ட்ரீட்`, `மாடியில பேசின ராத்திரி`), in spoken Tamil (`மாடியில`, `சிரிச்சுக்கிட்டே`).
 
-**4. Optional fix:** edit `lyrics.ta.txt` and `lyrics.tanglish.txt`, save, and run `generate` (or press `r` at the approval prompt in `make`). QA runs again.
+**5. Approve** with `y`. The rest runs by itself: 2 takes at 99 bpm (`--clarity`: 110 → 99), then scoring.
 
-**5. Continue:**
+**6. What came out:** take_01 62 % strict recall, take_02 49 %, name heard in both. Whisper missed 14 of the 37 words in take_01, and 10 of those 14 are in verse lines 1 to 3, the two 10-syllable lines among them. Whisper's transcript of the whole take starts only at 26 s. The chorus came through almost completely. Only `ஹேப்பி பர்த்டே` was heard as `எப்பி பற்று` (English words are the hardest). See [FAIL but sounds good](06_QUALITY_SCORING.md#fail-but-sounds-good).
 
-```powershell
-python -m paattu generate 123731 --takes 2
-```
+**Lessons for the next lyrics:**
+
+- Keep verse lines at 8 or 9 syllables. The chorus lines (8 and 9) came through best.
+- The name at the line edges worked: it was heard in both takes.
+- Write a `tamil_name` in the brief (or accept the `new-brief` guess), so QA checks the exact spelling.
+
+**Before v0.2** (run `20261216-123731_birthday-priya`), the chatbot wrote two verses and two choruses for a 60-second song, in both scripts. QA warned "structure differs from preset" and "uneven syllables [5, 10]". The best take had 59 % strict recall. The short-song rules in the prompt now prevent that crowded structure.

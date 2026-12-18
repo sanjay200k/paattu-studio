@@ -1,8 +1,8 @@
 # Roadmap
 
-## Built (v0.2)
+## Built (v0.2.1)
 
-Version **0.2.0**, branch `main`, December 2026. (The work was done on the branch `rebuild-v0.1`, which is merged into `main`.) Everything in this section exists in the code and has tests (`python -m pytest`).
+Version **0.2.1**, branch `main`, 18 December 2026. v0.2.1 is the "ready for paid orders" update after the first real song (see [New in v0.2.1](#new-in-v021)). (The work was done on the branch `rebuild-v0.1`, which is merged into `main`.) Everything in this section exists in the code and has tests (`python -m pytest`).
 
 ### Built in v0.1
 
@@ -50,11 +50,42 @@ The 12 known issues listed in v0.1 are fixed, each with a test:
 - **Docs:** one complete guide, `docs\paattu-studio-guide.pdf` (and `.html`), built from these files by `python scripts\build_docs_pdf.py`.
 - **Speed:** `server start|stop|status` keeps ACE-Step loaded between jobs; `batch` does lyrics for many briefs first, then generates them unattended; an ETA from your own past timings is printed before each local generation. (`batch` covers most of roadmap item 4; CSV input is still open.)
 
-## Known issues (still open in v0.2)
+### New in v0.2.1
+
+Made after the first real order (run 115951) went through the whole pipeline. Each item has tests in `tests\test_v021.py`.
+
+- **`deliver RUN`:** makes `RUN\deliver\` with `final.mp3`, both videos, the lyrics, `preview.mp3`, a ready WhatsApp message with the licence line (`whatsapp_message.txt`) and a separate `preview_message.txt` for before payment.
+- **Play summary:** `pick` and `make` end with the paths of the 3 files to play (song, preview, video) and the `deliver` command.
+- **Beginner safety:**
+  - Every question with a default refuses a typed "Enter" ("Enter (happy)") and says to press the key.
+  - `new-brief` shows Tamil spelling guesses when the Tamil name is blank (Divya → `திவ்யா`) and saves the one you accept as `tamil_name`. Names that start with D now guess த first.
+  - While waiting for pasted lyrics, the run id is shown in big digits and **this run's** `prompt.txt` / `response.txt` open by themselves (`--open`, default on).
+  - A `response.txt` that holds the prompt itself or terminal text (`You are a Tamil lyricist`, `RULES`, `PS F:\`) is refused, with what to paste instead.
+- **Subtitle timing fix:** lyric lines that whisper didn't match at the start of the song no longer appear during the instrumental intro (found in run 115951: verse line 1 was on screen at 0.35 s, now 9.9 s).
+- **Report fix:** the `bpm` line shows the tempo the takes were made at (`99 (clarity, from 110)`), not the preset's.
+
+### Proved by the first real song (run 115951)
+
+Run `20261218-115951_birthday-divya`, 18 Dec 2026, on your GTX 1650. You made the brief, lyrics and takes; `pick`, the timing check and `deliver` were run on it while these docs were updated (same day).
+
+| what | result |
+|---|---|
+| **v0.2 `make` end to end on the real GPU** | `new-brief` → `make --takes 2 --clarity` → manual paste → approve → generate → score: all stages done, no errors (`run.json` stages `lyrics` 12:03 to `score` 12:17). Then `pick 115951 1` made `final.wav/.mp3`, the preview and both videos in 41 s. |
+| **Warm-worker generation** | Proven: `job ... (server)`, `model acestep-v15-turbo already loaded: no load time`. 2 takes in **7.2 min**: 292 s (first take, worker had been idle) + 137 s. Before v0.2 (run 123731) the same 2 takes took 24.0 min. |
+| **`--clarity`** | Works as designed: 110 → 99 bpm, the caption ends with "clear diction, slow vocal delivery, vocals upfront", the report shows `bpm: 99 (clarity, from 110)`. Whether it **raises recall** is still not proven (see below). |
+| **Tamil-only lyrics** | Works: only Tamil pasted, QA passed with one warning (`tanglish: empty`), both takes sung in Tamil script, scored in Tamil mode, video shows Tamil only. |
+| **Name heard** | Yes in both takes (whisper wrote `திவியா`). |
+| **Preview starts at the chorus** | Yes, by whisper's word times: the preview starts at 31.4 s of `final.mp3`, and the first chorus word was heard at 31.6 s. Not checked by ear during this update; play it once. |
+| **Lyric videos** | Both rendered, Tamil letters correct (Noto Sans Tamil), checked on frames: at 12 s verse line 1 is on screen, at 33 s chorus line 1. From verse line 4 on, lines appear 0.15 s before they are sung. **Found and fixed:** verse lines 1 to 3 were not matched by whisper and appeared from 0.35 s, during the intro, up to 15 s too early. v0.2.1 places them just before the first matched line (now 9.9 s, 15.4 s, 20.9 s; whisper heard line 3 at about 22.6 s). Still open: line 3 is about 1.7 s early, and the last line about 1.4 s late. |
+| **FAIL but sounds good** | The bar says FAIL (62 % < 70 %); by ear it sounds good. The other four checks of the final master pass (-13.94 LUFS, -1.50 dBTP, name, no gaps). |
+| **`deliver`** | Run on 115951: all 7 files and both messages made. |
+
+## Known issues (still open in v0.2.1)
 
 | issue | what it means for you | what to do today |
 |---|---|---|
-| **Tamil pronunciation.** Whisper recall is the check that fails most (your run 123731: 59 % and 36 % strict, 63 % and 38 % lenient; the bar needs 70 %). | Many takes FAIL the bar even when they sound fine to a Tamil speaker. | Listen and rate (`listen`), use `--clarity`, short lines, `language: tamil`, more takes. Roadmap item 2. |
+| **Tamil pronunciation and whisper.** Whisper recall is the check that fails most. First real v0.2 song (run 115951): 62 % and 49 % strict, 62 % and 51 % lenient; before v0.2 (run 123731): 59 % and 36 %. The bar needs 70 %. | Takes FAIL the bar even when they sound good to a Tamil speaker (115951 does). Part of it is whisper, not the singer: in 115951 whisper skipped the first 26 s of take_01. | Your ears decide: [FAIL but sounds good](06_QUALITY_SCORING.md#fail-but-sounds-good). Rate with `listen`, use `--clarity`, 8–9 syllable lines, more takes. Roadmap item 2. |
+| **Subtitle times of unmatched lines are estimates.** When whisper misses lines, their times are guessed from the neighbouring lines. | In 115951, verse lines 1 to 3 are placed by estimate (line 3 about 1.7 s early); the last line shows about 1.4 s late. | Watch the video once before sending. |
 | **RAM on a 16 GB PC.** The generator and the worker use about 10 GB of RAM. | With a browser or chat apps open, takes get 3 to 5 times slower. | Close apps, `server stop` when done. See [08_TROUBLESHOOTING.md](08_TROUBLESHOOTING.md). |
 | **First job after an idle break is slow** (283 s instead of 63 s). | Windows paged the worker to disk. | Close other apps while the worker waits. |
 | **Full-length songs (3 min) on 4 GB VRAM.** Out-of-memory fallbacks can shorten takes (×0.75). | A `full` song may come out shorter than 180 s. | Use Colab (16 GB GPU) for `full` songs. |
@@ -66,10 +97,11 @@ The 12 known issues listed in v0.1 are fixed, each with a test:
 
 These things are built and tested with automatic tests, but were **not** checked for real on your PC, or cannot be checked by paattu. Treat them as "should work", not "proven".
 
-- **A full v0.2 vocal song on your PC.** All 4 runs in `runs\` were **generated** on 16 Dec 2026, before v0.2 (v0.2 started on 17 Dec). Runs 123731 and 113023 were **scored again** with v0.2 (their `run.json` has strict and lenient recall), so v0.2 scoring and reports are checked on real takes. But no song was generated, rated with `listen` and picked with v0.2 yet. The v0.2 timings (63 s per take through the worker) come from 60 s **instrumental** test takes. (`"version": 1` in `job.json` is the file format, not the paattu version.)
-- **That `--clarity` really raises recall.** It is not measured yet. Compare `recall` in `report.md` with and without it on the same brief.
+- **`listen` on a real run.** Run 115951 has no ratings (`"rating": null`): the takes were judged by ear outside paattu. The rating flow and "rated takes rank first" are tested with fake input only.
+- **That `--clarity` really raises recall.** 115951 (with `--clarity`, new short-song lyrics) got 62 %, and 123731 (without, older crowded lyrics) 59 %. The lyrics differ, so this proves nothing. Compare the same brief with and without `--clarity`.
 - **That lenient recall matches what a listener hears.** Not measured against human ratings yet. Your `listen` ratings will show it over time.
-- **The chorus-start preview on a real vocal take.** Tested with made-up word times, not checked by ear.
+- **The new opening-line subtitle timing on other songs.** Checked on 115951 only.
+- **The v0.2.1 beginner-safety features in a real order** (typed-Enter refusal, Tamil-name guesses, big run id, auto-open, pasted-prompt refusal). Tested with automatic tests and a scripted `new-brief` session, not yet used for a real customer.
 - **`batch` end to end** (several real briefs, worker started by `batch`, unattended generation). Tested with fake generators only.
 - **Colab and the HF Space with v0.2.** The notebook and the Space backend were not re-run after the v0.2 changes. The Space API can change at any time (`python -m paattu space-info`).
 - **The lyrics LLM backends (Gemini, Groq, Ollama) in v0.2.** Your `.env` uses `LYRICS_BACKEND=manual`. The API backends are tested with fake replies only.
@@ -82,7 +114,7 @@ These are planned but **not built** yet.
 | order | item | what it is | why in this order |
 |---|---|---|---|
 | 1 | **Gradio UI (v0.3)** | A web page on your PC: brief form, lyrics editor with live QA, a player for each take with its scores, one-click pick and download. | Today's main pain is speed of *your* work: typing commands, opening files, listening to takes one by one. A UI helps every song, needs no new AI, and is low risk. |
-| 2 | **Better Tamil pronunciation (v0.4)**: LoRA fine-tune of ACE-Step 1.5 on Tamil, plus a Tamil G2P pass | Train a small LoRA add-on on licensed or self-recorded Tamil singing (kuthu, gaana, folk, devotional). G2P would rewrite lyrics into a spelling the model pronounces better. | Recall is the check that fails most (your real run: 59 % and 36 %). It is the biggest quality gain, but it needs training data with clear rights and a bigger GPU (Colab or rented), so it comes after the UI. |
+| 2 | **Better Tamil pronunciation (v0.4)**: LoRA fine-tune of ACE-Step 1.5 on Tamil, plus a Tamil G2P pass | Train a small LoRA add-on on licensed or self-recorded Tamil singing (kuthu, gaana, folk, devotional). G2P would rewrite lyrics into a spelling the model pronounces better. | Recall is the check that fails most (run 115951: 62 % and 49 %; before v0.2: 59 % and 36 %). It is the biggest quality gain, but it needs training data with clear rights and a bigger GPU (Colab or rented), so it comes after the UI. |
 | 3 | **Batch briefs from CSV** | One spreadsheet row per order → brief files → `batch`. (`batch` itself exists since v0.2.) | Useful once orders grow. |
 | 4 | **Multi-voice duets** | Male + female parts in one song. | Depends on what ACE-Step can do reliably. Needs prompt and lyrics-format work. |
 | idea | **Suno import** | Import audio from a **paid** Suno plan as takes, then score/master/video with paattu. | Only an idea. Suno free-tier audio can't be sold (see [10_LICENSING_AND_RULES.md](10_LICENSING_AND_RULES.md)), so it would need a clear check of plan terms. Today the generic `--import` already accepts a zip of audio files, after a `job.json` is written with `--backend colab`. |

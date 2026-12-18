@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import platform
+import re
 import sys
 from pathlib import Path
 
@@ -120,19 +121,43 @@ def presets_cmd() -> None:
 
 
 # --------------------------------------------------------------------------- new-brief
+_ENTER_TYPED = re.compile(r"^\W*enter\b", re.IGNORECASE)
+ENTER_HINT = "Press the Enter key, don't type it. (Typing \"Enter\" saves the word Enter as your answer.)"
+
+
+def typed_enter(answer: str) -> bool:
+    """True when someone typed the word Enter (e.g. 'Enter (happy)') instead of pressing the key.
+    Words that only start with the letters, like 'entertaining', are fine."""
+    return bool(_ENTER_TYPED.match(answer or ""))
+
+
+def ask(label: str, default: str | None = None, show_default: bool = True) -> str:
+    """typer.prompt that refuses a typed 'Enter'. default=None: an answer is required."""
+    while True:
+        if default is None:
+            ans = typer.prompt(label)
+        else:
+            ans = typer.prompt(label, default=default, show_default=show_default)
+        ans = str(ans)
+        if typed_enter(ans):
+            console.print(f"[yellow]{ENTER_HINT}[/]")
+            continue
+        return ans
+
+
 def _ask_choice(label: str, choices: list[str], default: str) -> str:
     """Prompt until the answer is one of `choices` (case-insensitive)."""
     while True:
-        ans = typer.prompt(f"{label} ({'/'.join(choices)})", default=default).strip().lower()
+        ans = ask(f"{label} ({'/'.join(choices)})", default=default).strip().lower()
         if ans in choices:
             return ans
-        console.print(f"[yellow]'{ans}' is not valid. Choose one of: {', '.join(choices)}[/]")
+        console.print(f"[yellow]'{escape(ans)}' is not valid. Choose one of: {', '.join(choices)}[/]")
 
 
 def _ask_int(label: str, lo: int, hi: int, blank_ok: bool = True) -> int | None:
     """Prompt until the answer is a whole number in lo..hi (or blank when blank_ok)."""
     while True:
-        ans = typer.prompt(label, default="", show_default=False).strip()
+        ans = ask(label, default="", show_default=False).strip()
         if not ans and blank_ok:
             return None
         if ans.isdigit() and lo <= int(ans) <= hi:
@@ -142,10 +167,36 @@ def _ask_int(label: str, lo: int, hi: int, blank_ok: bool = True) -> int | None:
 
 def _ask_text(label: str, default: str | None = None) -> str:
     while True:
-        ans = typer.prompt(label, default=default) if default is not None else typer.prompt(label)
+        ans = ask(label, default)
         if ans.strip():
             return ans.strip()
         console.print("[yellow]This can't be empty.[/]")
+
+
+def _ask_tamil_name(latin: str) -> str:
+    """Name in Tamil script. Blank -> show the best guesses and let the user accept one, so the
+    brief gets an exact tamil_name (QA then checks that exact spelling)."""
+    from . import tamil  # noqa: PLC0415
+
+    tn = ask("Name in Tamil script, e.g. பிரியா (blank = show guesses)", default="", show_default=False).strip()
+    if tn:
+        return tn
+    guesses = tamil.transliterate_name(latin)[:3]
+    if not guesses:
+        return ""
+    console.print("Guesses for " + escape(latin) + ": " + "   ".join(f"{i}) {g}" for i, g in enumerate(guesses, 1)))
+    while True:
+        ans = ask("Use guess 1? Enter = yes, 2/3 = that guess, n = none, or type the Tamil spelling",
+                  default="", show_default=False).strip()
+        if not ans or ans.lower() in ("y", "yes", "1"):
+            return guesses[0]
+        if ans.isdigit() and 1 <= int(ans) <= len(guesses):
+            return guesses[int(ans) - 1]
+        if ans.lower() in ("n", "no"):
+            return ""
+        if tamil.has_tamil(ans):
+            return ans
+        console.print("[yellow]Type 1-3, n, or the name in Tamil letters.[/]")
 
 
 @app.command("new-brief")
@@ -164,18 +215,19 @@ def new_brief() -> None:
     while True:
         if p.instrumental:
             data["title"] = _ask_text("Title")
-            data["occasion"] = typer.prompt("Use / occasion", default="background music")
-            data["mood"] = typer.prompt("Mood", default="positive")
+            data["occasion"] = ask("Use / occasion", default="background music")
+            data["mood"] = ask("Mood", default="positive")
         else:
             data["recipient_name"] = _ask_text("Recipient name")
-            tn = typer.prompt("Name in Tamil script, e.g. பிரியா (optional, blank = auto)", default="", show_default=False)
-            if tn.strip():
-                data["tamil_name"] = tn.strip()
-            data["pronunciation"] = typer.prompt("Pronunciation hint", default=data["recipient_name"])
-            data["occasion"] = typer.prompt("Occasion", default=preset)
-            data["relationship"] = typer.prompt("Relationship (to the buyer)", default="friend")
+            data.pop("tamil_name", None)
+            tn = _ask_tamil_name(data["recipient_name"])
+            if tn:
+                data["tamil_name"] = tn
+            data["pronunciation"] = ask("Pronunciation hint", default=data["recipient_name"])
+            data["occasion"] = ask("Occasion", default=preset)
+            data["relationship"] = ask("Relationship (to the buyer)", default="friend")
             data["memories"] = [_ask_text(f"Memory {i}") for i in (1, 2, 3)]
-            data["mood"] = typer.prompt("Mood", default="happy")
+            data["mood"] = ask("Mood", default="happy")
             data["language"] = _ask_choice("Language", list(get_args(Language)), "tamil")
             data["vocal"] = _ask_choice("Vocal", [v for v in get_args(Vocal) if v != "none"], "female")
         data["length"] = _ask_choice("Length", list(get_args(Length)), p.default_length)

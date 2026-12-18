@@ -14,6 +14,86 @@ Half of all problems show up there as `MISSING`.
 
 ---
 
+## Mistakes from the first real order
+
+These five happened during the first real v0.2 song (run 115951, 18 Dec 2026). None of them breaks anything. Each has a quick fix, and v0.2.1 guards against most of them. The short version is the [golden rules](00_START_HERE.md#golden-rules).
+
+### Pasted YAML or lyrics into PowerShell
+
+**Symptom:** a wall of red errors right after pasting, one per line, for example:
+
+```
+The term 'recipient_name:' is not recognized as the name of a cmdlet, function, script file, or operable program.
+The term 'திவ்யா' is not recognized as the name of a cmdlet, function, script file, or operable program.
+Unable to find type [chorus].
+```
+
+**Cause:** the terminal runs every line you paste as a **command**. A brief (YAML) and lyrics are not commands. They belong in **files**.
+
+**Fix**
+1. Nothing was changed or saved. Ignore the errors (or type `cls` to clear the screen).
+2. Brief: run `python -m paattu new-brief`, or open `briefs\birthday-divya.yaml` in PyCharm, paste the YAML there and save with Ctrl+S.
+3. Lyrics: paste them into the run's `response.txt` (or `lyrics.ta.txt`) in PyCharm, save, then press the Enter key in the terminal where paattu is waiting.
+
+### Typed "Enter (happy)" as an answer in new-brief
+
+**Symptom:** you typed the word `Enter` (or `Enter (happy)`) at a question such as `Mood [happy]:`. In v0.2 the brief then said `mood: Enter (happy)`, and that text went into the lyrics prompt and the music caption.
+
+**Cause:** "Press Enter to accept the value in [brackets]" means the **Enter key** on the keyboard, not the word.
+
+**Fix**
+- v0.2.1 refuses it: `Press the Enter key, don't type it.` and asks the question again. Just press the key.
+- For a brief made before v0.2.1: open `briefs\<name>.yaml` in PyCharm, search for `Enter`, write the real value (`mood: happy`), save. If a run was already made from it, run `make` again with the fixed brief (a new run).
+
+### Opened response.txt from the wrong run folder
+
+**Symptom:** you pasted the lyrics and pressed Enter, but paattu still says:
+
+```
+response.txt has no lyrics yet (only # comment lines). Did you save it (Ctrl+S)? Is it the response.txt of THIS run?
+```
+
+**Cause:** there are several run folders (`123451`, `123731`, `115951`...), and each has its own `response.txt`. You pasted into an older run's file.
+
+**Fix**
+1. Look at the run id that paattu shows in big digits, for example `115951`.
+2. Open `runs\20261218-115951_birthday-divya\response.txt`, the folder with **that** number. Since v0.2.1, paattu opens the right file for you (`--open`, on by default), so use the window it opened.
+3. Paste, save with Ctrl+S, press the Enter key.
+4. Clean up the wrong file: in the other run's `response.txt`, delete everything below the `#` lines and save. Otherwise a later `resume` of that run would take these lyrics.
+
+### Ran commands from C:\Users\... in a new window
+
+**Symptom:** in a new PowerShell window:
+
+```
+PS C:\Users\sanja> .venv\Scripts\Activate.ps1
+The module '.venv' could not be loaded. For more information, run 'Import-Module .venv'.
+PS C:\Users\sanja> python -m paattu make briefs\birthday-divya.yaml
+...python.exe: No module named paattu
+```
+
+**Cause:** a new window starts in your home folder, `C:\Users\...`. paattu, `.venv` and `briefs\` are in the project folder on F:.
+
+**Fix:** look at the prompt. It must say `PS F:\AI automation\paattu-studio\Main_content>`. If it doesn't, type:
+
+```powershell
+cd "F:\AI automation\paattu-studio\Main_content"
+.venv\Scripts\Activate.ps1
+chcp 65001
+```
+
+More on this: ["No module named paattu"](#no-module-named-paattu).
+
+### Used the separate Windows PowerShell window instead of PyCharm's terminal
+
+**Symptom:** the window starts in `C:\Users\...`, the prompt has no `(.venv)`, Tamil shows as `????`, and you switch between windows to find files. The wrong `response.txt` gets opened more easily.
+
+**Cause:** the Windows PowerShell app knows nothing about the project. PyCharm's **Terminal** tab starts in the project folder, and PyCharm usually turns on the project's `.venv` there for you.
+
+**Fix:** close the separate window and use PyCharm: **View > Tool Windows > Terminal** (Alt+F12). Check that the prompt starts with `(.venv)` and ends with `Main_content>`. If `(.venv)` is missing, run `.venv\Scripts\Activate.ps1` once. Type `chcp 65001` for Tamil. Paths that paattu prints can be Ctrl+clicked to open.
+
+---
+
 ## "No module named paattu"
 
 **Symptom**
@@ -112,14 +192,16 @@ ERROR: could not parse lyrics response: use JSON {"tamil", "tanglish"}, two bloc
 - Only one or two lines and no section tags, so it doesn't look like lyrics.
 - Broken JSON (a missing quote or comma), so the JSON format fails, and then the text formats don't match either.
 
+**Since v0.2.1** a different message, `Not accepted: response.txt contains the prompt (prompt.txt), not the chatbot's reply` or `... text copied from the PowerShell terminal`, means you pasted the prompt or terminal lines. Delete everything below the `#` lines and paste only the chatbot's reply.
+
 **Fix**
-1. Open `runs\...\response.txt`.
+1. Open `runs\...\response.txt` (the run whose id paattu shows).
 2. Delete everything that is not lyrics (greetings, explanations, notes at the end).
 3. Make sure the Tamil block comes first, then a line that is exactly `=== TANGLISH ===`, then the Tanglish block. Each section tag goes on its own line.
 4. Save and continue:
 
    ```powershell
-   python -m paattu resume 123731
+   python -m paattu resume 115951
    ```
 
 Or skip `response.txt`: paste the Tamil lyrics into `lyrics.ta.txt` and the Tanglish into `lyrics.tanglish.txt` yourself, then `resume`. All formats are shown in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRICS.md).

@@ -11,6 +11,7 @@ from rich.markup import escape
 
 from .brief import load_brief
 from .cli import _fail, app, console
+from .cli import ask as ask_user
 from .runs import Run, create_run, open_run, quote_path, short_ref
 
 
@@ -26,31 +27,73 @@ def _open_in_editor(path: Path) -> None:
         console.print(f"[yellow]Could not open editor ({e}); edit {path} manually.[/]")
 
 
-def _wait_for_paste(prompt_path: Path, response_path: Path) -> None:
-    from .lyrics import has_content  # noqa: PLC0415
+_BIG_DIGITS = {
+    "0": ["###", "# #", "# #", "# #", "###"], "1": [" # ", "## ", " # ", " # ", "###"],
+    "2": ["###", "  #", "###", "#  ", "###"], "3": ["###", "  #", "###", "  #", "###"],
+    "4": ["# #", "# #", "###", "  #", "  #"], "5": ["###", "#  ", "###", "  #", "###"],
+    "6": ["###", "#  ", "###", "# #", "###"], "7": ["###", "  #", "  #", "  #", "  #"],
+    "8": ["###", "# #", "###", "# #", "###"], "9": ["###", "# #", "###", "  #", "###"],
+}
+
+
+def big_text(text: str) -> str:
+    """Digits drawn 5 lines high (other text is returned as it is)."""
+    if not text or not all(c in _BIG_DIGITS for c in text):
+        return text
+    return "\n".join("  ".join(_BIG_DIGITS[c][row].replace("#", "█") for c in text) for row in range(5))
+
+
+def show_run_id(run_dir: Path) -> None:
+    """The short run id in big letters, so the right run's files are opened."""
+    from rich.panel import Panel  # noqa: PLC0415
+
+    ref = short_ref(Run(run_dir)) if (run_dir / "brief.yaml").exists() else run_dir.name
+    if not ref.isdigit():
+        ref = run_dir.name
+    console.print(Panel(f"[bold cyan]{escape(big_text(ref))}[/]", title="THIS RUN", expand=False))
+    console.print(f"Run folder: [bold]{escape(run_dir.name)}[/]\n"
+                  f"Only use files from the folder whose name has [bold]{escape(ref)}[/] in it.", soft_wrap=True)
+
+
+def _wait_for_paste(prompt_path: Path, response_path: Path, open_editor: bool = True) -> None:
+    from .lyrics import has_content, manual_reason, pasted_junk  # noqa: PLC0415
 
     run_dir = response_path.parent
     direct = [run_dir / "lyrics.ta.txt", run_dir / "lyrics.tanglish.txt"]
-    if has_content(response_path.read_text(encoding="utf-8")):
+    first = response_path.read_text(encoding="utf-8")
+    if has_content(first) and not pasted_junk(first):
         return  # already pasted (e.g. on resume)
-    from .lyrics import manual_reason  # noqa: PLC0415
-
+    console.print(f"\n[bold]{escape(manual_reason())}[/]")
+    show_run_id(run_dir)
     console.print(
-        f"\n[bold]{escape(manual_reason())}[/]\n"
         f"1. Open [cyan]{escape(quote_path(prompt_path))}[/] and paste it into any free chatbot.\n"
-        f"2. Paste the reply into [cyan]{escape(quote_path(response_path))}[/] below the # example lines and save.\n"
+        f"2. Paste ONLY the chatbot's reply into [cyan]{escape(quote_path(response_path))}[/] below the # lines "
+        "and save (Ctrl+S).\n"
         "   Accepted: JSON {\"tamil\", \"tanglish\"}, Tamil + '=== TANGLISH ===' + Tanglish, or only one script.\n"
-        f"   Or write the lyrics straight into {direct[0].name} / {direct[1].name} in the run folder.\n"
+        "   Never paste the prompt itself or lines copied from this terminal.\n"
+        f"   Or write the lyrics straight into {direct[0].name} / {direct[1].name} in the run folder.\n",
+        soft_wrap=True,
     )
-    _open_in_editor(prompt_path)
-    _open_in_editor(response_path)
+    if open_editor:
+        console.print("Opening prompt.txt and response.txt of THIS run in your default editor...")
+        _open_in_editor(prompt_path)
+        _open_in_editor(response_path)
     while True:
-        typer.prompt("Press Enter when response.txt (or a lyrics file) is saved", default="", show_default=False)
-        if has_content(response_path.read_text(encoding="utf-8")):
-            return
+        typer.prompt("Press the Enter key when response.txt (or a lyrics file) is saved", default="",
+                     show_default=False)
+        text = response_path.read_text(encoding="utf-8")
+        if has_content(text):
+            junk = pasted_junk(text)
+            if not junk:
+                return
+            console.print(f"[red]Not accepted:[/] {escape(junk)}")
+            show_run_id(run_dir)
+            continue
         if any(f.exists() and f.read_text(encoding="utf-8").strip() for f in direct):
             return
-        console.print("[yellow]response.txt has no lyrics yet (only # comment lines).[/]")
+        console.print("[yellow]response.txt has no lyrics yet (only # comment lines). "
+                      "Did you save it (Ctrl+S)? Is it the response.txt of THIS run?[/]")
+        show_run_id(run_dir)
 
 
 def resume_cmd(run: Run, extra: str = "") -> str:
@@ -110,7 +153,7 @@ def show_lyrics(run: Run, show_text: bool = True) -> None:
         console.print(escape(f.read_text(encoding="utf-8")))
 
 
-def write_lyrics_into(run: Run, brief, backend: str = "auto") -> None:
+def write_lyrics_into(run: Run, brief, backend: str = "auto", open_editor: bool = True) -> None:
     """Fill run with lyrics: parse an existing response.txt (resume) or ask the lyrics backend."""
     from .lyrics import (LyricsBackendError, generate_lyrics, has_content,  # noqa: PLC0415
                          lyrics_from_raw, save_lyrics)
@@ -120,7 +163,8 @@ def write_lyrics_into(run: Run, brief, backend: str = "auto") -> None:
         if resp.exists() and has_content(resp.read_text(encoding="utf-8")):
             lyr = lyrics_from_raw(resp.read_text(encoding="utf-8"), "manual")
         else:
-            lyr = generate_lyrics(brief, run.path, backend=backend, wait_for_paste=_wait_for_paste)
+            lyr = generate_lyrics(brief, run.path, backend=backend,
+                                  wait_for_paste=lambda pp, rp: _wait_for_paste(pp, rp, open_editor))
     except LyricsBackendError as e:
         _fail(str(e))
     save_lyrics(lyr, run.lyrics_ta, run.lyrics_tanglish, run.lyrics_meta)
@@ -144,7 +188,7 @@ def do_lyrics(brief_path: Path, backend: str = "auto", open_editor: bool = True,
         run.mark_stage("lyrics")
         return run
     with resume_on_stop(run):
-        write_lyrics_into(run, brief, backend)
+        write_lyrics_into(run, brief, backend, open_editor)
     print_qa(qa_run(run, brief), show_text)
     if open_editor:
         for f in (run.lyrics_ta, run.lyrics_tanglish):
@@ -158,7 +202,7 @@ def do_lyrics(brief_path: Path, backend: str = "auto", open_editor: bool = True,
 def lyrics(
     brief: Path = typer.Argument(..., help="Brief YAML file"),
     backend: str = typer.Option("auto", help="auto|gemini|groq|ollama|manual"),
-    open_editor: bool = typer.Option(True, "--open/--no-open", help="Open lyrics in the default editor"),
+    open_editor: bool = typer.Option(True, "--open/--no-open", help="Open this run's response.txt (manual lyrics) and the lyrics files in the default editor"),
     no_preview_text: bool = typer.Option(False, "--no-preview-text", help="Print file paths instead of lyric text"),
 ) -> None:
     """Generate + QA lyrics for BRIEF into a new run folder."""
@@ -202,7 +246,7 @@ def approve_lyrics(run: Run, brief=None, *, ask: bool = True, override_qa: bool 
         choices = "[y]es-anyway / [r]e-check after editing / [q]uit" if not rep.ok else \
                   "[y]es / [r]e-check after editing / [q]uit"
         label = "QA has errors. Continue?" if not rep.ok else "Approve lyrics?"
-        ans = typer.prompt(f"{label} {choices}", default="r" if not rep.ok else "y").strip().lower()
+        ans = ask_user(f"{label} {choices}", default="r" if not rep.ok else "y").strip().lower()
         if ans.startswith("q"):
             console.print("Stopped.")
             print_resume_hint(run)
@@ -526,7 +570,45 @@ def do_pick(run_ref, take_n: int, video: bool = True, stems: bool = False, vocal
     console.print(f"\nFinal: {final_metrics['lufs']:.1f} LUFS, {final_metrics['true_peak']:.1f} dBTP, "
                   f"{final_metrics['duration']:.1f} s -> [bold]{'[green]PASS' if passed else '[red]FAIL'}[/]")
     console.print(f"Report: [cyan]{escape(quote_path(run.report_file))}[/]")
+    print_play_summary(run)
     return run
+
+
+def print_play_summary(run: Run) -> None:
+    """The files to play before sending, and the deliver command."""
+    fd = run.final_dir
+    files = [("full song", fd / "final.mp3"), ("preview (send before payment)", fd / "preview.mp3"),
+             ("video", fd / "video_9x16.mp4")]
+    console.rule("Play these before you send anything")
+    for label, f in files:
+        if f.exists():
+            console.print(f"  {label + ':':31} [cyan]{escape(quote_path(f))}[/]", soft_wrap=True)
+    ratings = run.flag("ratings") or {}
+    if not ratings and not run.brief().instrumental:
+        console.print("  [yellow]No ratings yet: your ears decide, not the score. "
+                      f"Rate with {escape(cmd_for(run, 'listen'))}[/]", soft_wrap=True)
+    console.print(f"When it sounds right: [bold]{escape(cmd_for(run, 'deliver'))}[/]", soft_wrap=True)
+
+
+@app.command()
+def deliver(run: str = typer.Argument(..., help="Run folder (path, name, or unique part, e.g. 115951)")) -> None:
+    """Make RUN/deliver/ with final.mp3, the 2 videos, lyrics, preview.mp3 and ready WhatsApp messages."""
+    from .deliver import build_delivery  # noqa: PLC0415
+
+    try:
+        r = open_run(run)
+        d = build_delivery(r)
+    except FileNotFoundError as e:
+        _fail(str(e))
+    show_run_id(r.path)
+    for name in d.copied:
+        console.print(f"  [green]+[/] {name}")
+    for name in d.missing:
+        console.print(f"  [yellow]missing:[/] {name} (re-run pick to make it)")
+    console.print("\n1. Before payment: send [bold]preview.mp3[/] with the text in [bold]preview_message.txt[/].\n"
+                  "2. After payment: send final.mp3, the 2 videos and the lyrics with the text in "
+                  "[bold]whatsapp_message.txt[/].")
+    console.print(f"\nDeliver folder: [cyan]{escape(quote_path(d.folder))}[/]", soft_wrap=True)
 
 
 @app.command()
@@ -604,7 +686,7 @@ def continue_pipeline(run: Run, *, takes: int = 4, backend: str = "auto", lyrics
                       seed: int | None = None, video: bool = True, stems: bool = False,
                       background: Path | None = None, yes: bool = False, override_qa: bool = False,
                       show_text: bool = True, import_zip: Path | None = None, replace: bool = False,
-                      bpm: int | None = None, clarity: bool = False) -> None:
+                      bpm: int | None = None, clarity: bool = False, open_editor: bool = True) -> None:
     """Run every stage that is not done yet: lyrics -> approve -> generate -> score -> pick."""
     import json  # noqa: PLC0415
 
@@ -613,7 +695,7 @@ def continue_pipeline(run: Run, *, takes: int = 4, backend: str = "auto", lyrics
     console.print(f"Run [cyan]{escape(quote_path(run.path))}[/] (short id {short_ref(run)}); "
                   f"done: {', '.join(done) or 'nothing yet'}", soft_wrap=True)
     if "lyrics" not in done:
-        write_lyrics_into(run, b, lyrics_backend)
+        write_lyrics_into(run, b, lyrics_backend, open_editor)
         done = run.completed_stages()
 
     if import_zip:
@@ -644,6 +726,7 @@ def continue_pipeline(run: Run, *, takes: int = 4, backend: str = "auto", lyrics
     if "pick" in done:
         console.print(f"Already picked take {run.flag('picked', '?')}; outputs in [cyan]{escape(quote_path(run.final_dir))}[/]")
         console.print(f"Report: [cyan]{escape(quote_path(run.report_file))}[/]")
+        print_play_summary(run)
         return
     if not yes and not b.instrumental and not run.flag("ratings") and \
             typer.confirm("Listen to the top takes and rate them now? (rated takes rank first)", default=True):
@@ -672,6 +755,7 @@ def make(
     replace: bool = typer.Option(False, "--replace", help="Delete old takes/scores/final instead of archiving them"),
     bpm: int = typer.Option(None, min=40, max=220, help="Tempo for this generation (overrides the brief and preset)"),
     clarity: bool = typer.Option(False, "--clarity", help="Clearer words: 10% slower and 'clear diction, slow vocal delivery, vocals upfront' in the caption"),
+    open_editor: bool = typer.Option(True, "--open/--no-open", help="Manual lyrics: open THIS run's prompt.txt and response.txt in the default editor"),
 ) -> None:
     """Full pipeline: lyrics -> approval -> generate -> score -> top 3 -> pick -> outputs."""
     try:
@@ -683,7 +767,7 @@ def make(
         continue_pipeline(run, takes=takes, backend=backend, lyrics_backend=lyrics_backend, seed=seed,
                           video=video, stems=stems, background=background, yes=yes,
                           override_qa=override_qa, show_text=not no_preview_text, replace=replace,
-                          bpm=bpm, clarity=clarity)
+                          bpm=bpm, clarity=clarity, open_editor=open_editor)
 
 
 @app.command()
@@ -703,6 +787,7 @@ def resume(
     replace: bool = typer.Option(False, "--replace", help="Delete old takes/scores/final instead of archiving them"),
     bpm: int = typer.Option(None, min=40, max=220, help="Tempo for this generation (overrides the brief and preset)"),
     clarity: bool = typer.Option(False, "--clarity", help="Clearer words: 10% slower and 'clear diction, slow vocal delivery, vocals upfront' in the caption"),
+    open_editor: bool = typer.Option(True, "--open/--no-open", help="Manual lyrics: open THIS run's prompt.txt and response.txt in the default editor"),
 ) -> None:
     """Continue RUN from its last completed stage using the files already in the folder."""
     try:
@@ -713,7 +798,7 @@ def resume(
         continue_pipeline(r, takes=takes, backend=backend, lyrics_backend=lyrics_backend, seed=seed,
                           video=video, stems=stems, background=background, yes=yes, override_qa=override_qa,
                           show_text=not no_preview_text, import_zip=import_zip, replace=replace,
-                          bpm=bpm, clarity=clarity)
+                          bpm=bpm, clarity=clarity, open_editor=open_editor)
 
 
 def _run_or_latest(run: str | None) -> Run:

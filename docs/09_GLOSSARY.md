@@ -30,6 +30,7 @@ Every technical word used in these docs, in plain English. Sorted A to Z.
 | **CUDA out of memory (OOM)** | The GPU ran out of VRAM. paattu's generator then tries smaller settings automatically. |
 | **dBFS** | Decibels relative to full scale. 0 dBFS is the loudest a digital file can be. Everything else is negative. |
 | **dBTP** | Decibels true peak. Like dBFS, but it includes the peaks between samples. -1 dBTP or lower is safe. |
+| **deliver folder** | `RUN\deliver\`, made by `python -m paattu deliver RUN`: the files to send to the customer (`preview.mp3` before payment; `final.mp3`, the videos and lyrics after) and two ready WhatsApp messages. |
 | **demucs** | A free tool (MIT) that separates a song into vocals and music ("stems"). Optional in paattu. |
 | **diffusion** | The way ACE-Step makes audio: it starts from random noise and removes noise step by step until music appears. |
 | **DiT** | "Diffusion Transformer": the main part of ACE-Step that does the diffusion steps. |
@@ -85,6 +86,7 @@ Every technical word used in these docs, in plain English. Sorted A to Z.
 | **recall** | The share of lyric words that whisper recognised in a take. 0.70 (70 %) is the bar. |
 | **resume** | Continue a run from the last finished stage. |
 | **run / run folder** | One song attempt: a folder in `runs\` with everything about it. |
+| **run id (short id)** | The time part of a run folder's name, for example `115951` in `20261218-115951_birthday-divya`. Commands accept it in place of the full name. paattu shows it in big digits while you paste lyrics, so you open the right folder. |
 | **sample rate (48 kHz)** | How many sound measurements per second are stored. 48,000 is the video/pro standard. |
 | **section tag** | A line like `[verse]` or `[chorus]` that marks a part of the song. |
 | **seed** | The starting number for the model's randomness. Same seed + same settings = the same take. A different seed gives a different take. |

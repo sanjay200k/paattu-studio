@@ -2,7 +2,7 @@
 
 This page follows one song from the brief to the finished files. Each stage says what it does, why it exists, which files it reads and writes, which Python module does the work, and what can go wrong.
 
-"RUN" below means the run folder, for example `runs\20261216-123731_birthday-priya\`.
+"RUN" below means the run folder, for example `runs\20261218-115951_birthday-divya\`. The real numbers on this page come from that run: your first song made from start to finish with v0.2, on 18 Dec 2026.
 
 ## The whole pipeline
 
@@ -24,6 +24,7 @@ flowchart LR
         H --> J[9. Report<br/>report.py]
         I --> J
         J --> K[final/ folder<br/>songs, preview, videos]
+        K --> L[10. Deliver<br/>deliver.py]
     end
     make --> finish
 ```
@@ -36,7 +37,7 @@ You can run the stages one by one (`lyrics`, `generate`, `score`, `pick`) or all
 
 - **What it does:** describes the song. Who it is for, the occasion, the relationship, three memories, the mood, and the **preset** (a ready-made music style).
 - **Why:** the lyrics and the music style both come from it.
-- **Input:** a YAML file you write, such as `briefs\example_birthday.yaml`. YAML is a simple text format of `key: value` lines.
+- **Input:** a YAML file such as `briefs\birthday-divya.yaml`. `new-brief` writes it from your answers, or you write it yourself in PyCharm. YAML is a simple text format of `key: value` lines. Don't paste YAML into the terminal: it is a file, not a command.
 - **Output:** a new run folder. The checked brief is saved as `RUN\brief.yaml`, and your original file is copied to `RUN\brief.source.yaml`.
 - **Module:** `paattu/brief.py` checks the brief (the `Brief` class). `paattu/runs.py` makes the folder (`create_run`).
 - **What can go wrong:**
@@ -61,6 +62,8 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
 - **Backends (who writes the lyrics):** `gemini`, `groq`, `ollama` (an LLM on your own PC) and `manual`. With `auto`, the first one that is available wins. If one fails, the next is tried, and `manual` is the last resort.
 - **What can go wrong:**
   - `could not parse lyrics response`: the reply is not in a format paattu understands. See the formats in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRICS.md).
+  - `Not accepted: response.txt contains the prompt ...` or `... text copied from the PowerShell terminal`: the wrong thing was pasted. paattu refuses it and waits. Keep only the chatbot's reply.
+  - The wrong run's `response.txt` was opened. That is why paattu prints the run id in big digits and opens **this run's** files itself.
   - `gemini HTTP 429` or `groq HTTP 429`: the free quota is used up for now. paattu tries the next backend.
   - Instrumental presets (`jingle`, `reel_background`) skip this stage completely.
 
@@ -95,7 +98,7 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
   - `local_generate.log`: the full log from ACE-Step (local backend only).
   - Before new takes are made, the previous ones (with their transcripts, scores, report and `final\`) are moved to `archive\<time>\`. If some takes fail, the others are kept, and `resume` makes only the missing ones.
 - **What is sent to the model:**
-  - A **caption**: the preset's style tags + the mood + "clear female tamil vocals, tamil lyrics". In your real run: `tamil pop, birthday celebration, upbeat, acoustic guitar, tabla, claps, bright, joyful, catchy chorus, happy, clear female tamil vocals, tamil lyrics`.
+  - A **caption**: the preset's style tags + the mood + "clear female tamil vocals, tamil lyrics". In your real run 115951 (with `--clarity`): `tamil pop, birthday celebration, upbeat, acoustic guitar, tabla, claps, bright, joyful, catchy chorus, happy, clear female tamil vocals, tamil lyrics, clear diction, slow vocal delivery, vocals upfront`, at 99 bpm instead of the preset's 110.
   - The lyrics, with tags rewritten for ACE-Step (`[verse]` becomes `[Verse]`, `[inst]` becomes `[Instrumental]`). If the preset starts with an intro and the lyrics don't, an empty `[Intro]` is added.
   - BPM (beats per minute; `--bpm` overrides it, `--clarity` lowers it by 10 % and adds "clear diction, slow vocal delivery, vocals upfront" to the caption), duration (15, 60 or 180 seconds), 8 inference steps, and the seed.
 - **Module:** `paattu/generate.py` (`build_job`, `get_backend`, `run_generation` and the backend classes). For the local and Colab backends, the actual ACE-Step work is done by `notebooks/colab_generate.py`.
@@ -138,7 +141,7 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
 
 ## Stage 7: preview
 
-- **What it does:** cuts a 20-second sample starting at the **first chorus** (found from whisper's word times; about a quarter of the way into the song if the chorus is not found). It adds a beep (or your own voice tag, if `templates\voice_tag.wav` exists) every 6 seconds and saves it as a low-quality 96 kbps MP3.
+- **What it does:** cuts a 20-second sample starting at the **first chorus** (found from whisper's word times; about a quarter of the way into the song if the chorus is not found). In run 115951 the preview starts at 31.4 s of `final.mp3`, and whisper heard the first chorus word (திவ்யா) at 31.6 s: the preview starts right on the chorus. It adds a beep (or your own voice tag, if `templates\voice_tag.wav` exists) every 6 seconds and saves it as a low-quality 96 kbps MP3.
 - **Why:** you can send it to the customer before payment without giving away the full song.
 - **Output:** `final\preview.mp3`.
 - **Module:** `paattu/preview.py` (`make_preview`).
@@ -146,7 +149,8 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
 ## Stage 8: lyric videos
 
 - **What it does:** makes two MP4 videos with the lyrics shown in time with the singing: 1080×1920 (tall) and 1920×1080 (wide). The Tamil line is shown large, with the Tanglish line under it. The background is a plain dark purple, or your picture with `--background`.
-- **How the timing works:** whisper's word times from stage 4 are matched to the lyric lines with fuzzy matching (text that is "close enough"). Lines that can't be matched are spread evenly in the gaps.
+- **How the timing works:** whisper's word times from stage 4 are matched to the lyric lines with fuzzy matching (text that is "close enough"). Each line appears 0.15 s before it is sung. Lines that can't be matched are spread evenly in the gaps. Unmatched lines at the **start** are placed just before the first matched line, one typical line length each (since v0.2.1), so they don't appear during the instrumental intro.
+- **Real check (run 115951):** whisper heard nothing in the first 26 s, so verse lines 1 to 3 were not matched. Before the v0.2.1 fix, line 1 appeared at 0.35 s, during the intro. Now it appears at 9.9 s, and line 3 at 20.9 s (whisper heard line 3 at about 22.6 s). From verse line 4 to the end, the lines match whisper's times. Only the last line appears about 1.4 s late. Watch the video once before you send it.
 - **Output:** `final\video_9x16.mp4`, `final\video_16x9.mp4`, the subtitle files `final\lyrics_9x16.ass` and `final\lyrics_16x9.ass`, and `lyric_timing.json` (when each line appears).
 - **Module:** `paattu/video.py` (`render_videos`). The Noto Sans Tamil font is downloaded to `assets\fonts\` the first time.
 - **What can go wrong:** text shows as boxes (font download failed). If the video fails, the song is still finished: you get a yellow `video skipped: ...` line. Use `--no-video` to skip videos on purpose.
@@ -155,7 +159,18 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
 
 - **What it does:** writes `report.md`: the brief summary, the backend and seed, generation times, the ranked takes table (with strict and lenient recall and your rating), and (after pick) the quality bar of the final master with an **Overall: PASS** or **FAIL**. The decision itself is stored in `run.json["verdict"]`, which `runs`, `report` and `pick` read.
 - **Module:** `paattu/report.py` (`write_report`, `quality_bar`, `verdict`).
-- It is written twice: once after scoring ("pre-master" status) and again after pick (final verdict).
+- It is written twice: once after scoring ("pre-master" status) and again after pick (final verdict). The `bpm` line shows the tempo the takes were really made at, for example `bpm: 99 (clarity, from 110)`.
+
+## Stage 10: deliver
+
+- **What it does:** `python -m paattu deliver RUN` copies exactly the files to send into `RUN\deliver\` and writes two messages in Tanglish, ready to paste into WhatsApp:
+  - `preview_message.txt`: goes with `preview.mp3`, **before** payment.
+  - `whatsapp_message.txt`: goes with `final.mp3`, both videos and the lyrics, **after** payment. It lists the files and has the licence line "for personal use and your own channel / social media".
+- **Why:** sending the wrong file (the full song before payment, or a file from another run) is the easiest mistake to make. One folder per order, made by the program, avoids it.
+- **Input:** `final\` (after `pick`), the lyrics files, `brief.yaml`.
+- **Output:** `deliver\final.mp3`, `video_9x16.mp4`, `video_16x9.mp4`, `lyrics.ta.txt` (and `lyrics.tanglish.txt` if it exists), `preview.mp3`, `whatsapp_message.txt`, `preview_message.txt`. Running it again rebuilds the folder (for example after picking another take).
+- **Module:** `paattu/deliver.py` (`build_delivery`).
+- **What can go wrong:** `no ...final.mp3: pick a take first`. Run `pick` first. A missing video is listed as `missing:`; run `pick` again with videos on.
 
 ---
 
@@ -164,18 +179,6 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
 Every run folder has a `run.json` file that records which stages are done, with a time stamp. The stages, in order, are:
 
 `lyrics` → `approved` → `generate` → `score` → `pick`
-
-`resume` looks at what is done and runs only the rest. It also **infers** stages from files, so older runs without `run.json` work too:
-
-| stage counts as done if... |
-|---|
-| `lyrics`: a lyrics file has text (or the preset is instrumental) |
-| `approved`: marked in `run.json` (always true for instrumentals) |
-| `generate`: there are at least as many `takes\take_*.wav` files as takes in `job.json` |
-| `score`: `scores.json` exists |
-| `pick`: `final\final.wav` exists |
-
-When an earlier stage is redone, every later stage is forgotten. For example, new lyrics clear `approved`, `generate`, `score` and `pick` from `run.json`.
 
 ### Part 1: lyrics and approval
 
@@ -189,6 +192,18 @@ flowchart TD
     AP -- y --> OK[mark 'approved'<br/>go to part 2]
     STOP -.-> R([resume RUN<br/>skips done stages]) -.-> L
 ```
+
+`resume` looks at what is done and runs only the rest. It also **infers** stages from files, so older runs without `run.json` work too:
+
+| stage counts as done if... |
+|---|
+| `lyrics`: a lyrics file has text (or the preset is instrumental) |
+| `approved`: marked in `run.json` (always true for instrumentals) |
+| `generate`: there are at least as many `takes\take_*.wav` files as takes in `job.json` |
+| `score`: `scores.json` exists |
+| `pick`: `final\final.wav` exists |
+
+When an earlier stage is redone, every later stage is forgotten. For example, new lyrics clear `approved`, `generate`, `score` and `pick` from `run.json`.
 
 ### Part 2: music, scoring and the final files
 
@@ -207,34 +222,37 @@ flowchart TD
 
 Each stage is saved in `run.json` as soon as it is done (`lyrics`, `approved`, `generate`, `score`, `pick`). That is why `resume` can always carry on.
 
-Your real run `20261216-123731_birthday-priya` is at stage `score`. Its `run.json`:
+Your real run `20261218-115951_birthday-divya` went through every stage. Its `run.json` after `pick`:
 
 ```json
 {
   "stages": {
-    "approved": "2026-12-16T15:42:26",
-    "generate": "2026-12-16T16:07:45",
-    "score": "2026-12-18T10:18:54"
+    "lyrics": "2026-12-18T12:03:53",
+    "approved": "2026-12-18T12:04:25",
+    "generate": "2026-12-18T12:11:52",
+    "score": "2026-12-18T12:17:35",
+    "pick": "2026-12-18T12:42:49"
   },
   "qa_override": false,
   "verdict": {
-    "stage": "pre-master",
+    "stage": "final",
     "pass": false,
     "take": "take_01",
-    "checks": [{"name": "lyric words recognised >= 70%", "value": "59%", "ok": false}, "...2 more..."],
-    "recall_strict": 0.589,
-    "recall_lenient": 0.63,
+    "checks": [{"name": "lyric words recognised >= 70%", "value": "62%", "ok": false}, "...4 more, all ok..."],
+    "recall_strict": 0.622,
+    "recall_lenient": 0.622,
     "lenient_would_pass": false,
     "rating": null,
-    "at": "2026-12-18T10:18:54"
-  }
+    "at": "2026-12-18T12:42:49"
+  },
+  "picked": 1
 }
 ```
 
-(The `verdict` part is shortened here. `score` has the time it was last scored: this run was scored again with v0.2 on 18 Dec.)
-
-(`lyrics` is not listed because those lyrics were written by an older version. It still counts as done, because `lyrics.ta.txt` has text.) The next step for this run is `pick`:
+(The `verdict` part is shortened here.) The timeline shows the real speed with the worker warm: lyrics pasted at 12:03, approved at 12:04, both takes done at 12:11, scored at 12:17. `"rating": null` means the takes were not rated with `listen` yet: the song was judged by ear outside paattu. Rate it so the ranking learns from you:
 
 ```powershell
-python -m paattu resume 123731
+python -m paattu listen 115951
 ```
+
+Before v0.2 (run `20261216-123731_birthday-priya`, generated on 16 Dec) the same steps took 24 minutes of generation, and the best take had 59 % strict recall.

@@ -58,7 +58,8 @@ Main_content\
 │   ├── post.py                  mastering: trim, fades, loudness, wav/mp3, demucs stems
 │   ├── preview.py               20-second watermarked preview
 │   ├── video.py                 lyric videos (subtitle timing, ASS files, ffmpeg render)
-│   └── report.py                quality bar and report.md
+│   ├── report.py                quality bar and report.md
+│   └── deliver.py               the deliver\ folder: files to send + WhatsApp messages
 │
 ├── notebooks\
 │   ├── colab_generate.py        THE ACE-Step generator script. Run by the local backend AND by Colab.
@@ -104,7 +105,7 @@ Main_content\
 
 ## Inside a run folder
 
-Example: `runs\20261216-123731_birthday-priya\`. The name is the **date and time** the run was made (2026-12-16, 12:37:31), then the preset and the name.
+Example: `runs\20261218-115951_birthday-divya\`. The name is the **date and time** the run was made (2026-12-18, 11:59:51), then the preset and the name. The time part, `115951`, is the run's **short id**: commands accept it in place of the whole name, and paattu shows it in big digits when you paste lyrics, so you open the right folder.
 
 "Who writes it" names the command that creates or changes the file.
 
@@ -156,6 +157,18 @@ Example: `runs\20261216-123731_birthday-priya\`. The name is the **date and time
 | `lyrics.ta.txt`, `lyrics.tanglish.txt` | Copies of the lyrics for the customer. |
 | `instrumental.wav`, `instrumental.mp3` | Only with `--stems`: the music without vocals, mastered. |
 | `stem_vocals.wav`, `stem_no_vocals.wav` | Only with `--stems`: the raw separated parts. |
+
+### Files to send (`deliver\`)
+
+Made by `python -m paattu deliver RUN`, after `pick`. Rebuilt from scratch each time you run it.
+
+| file | what it is | send it |
+|---|---|---|
+| `preview.mp3` | Copy of `final\preview.mp3`. | **Before** payment. |
+| `preview_message.txt` | Tanglish message for the preview: what it is, and what comes after payment. | **Before** payment, with the preview. |
+| `final.mp3`, `video_9x16.mp4`, `video_16x9.mp4` | Copies of the finished song and videos. | After payment. |
+| `lyrics.ta.txt` (and `lyrics.tanglish.txt` if it exists) | The lyrics. | After payment. |
+| `whatsapp_message.txt` | Tanglish message that lists the files and has the licence line "for personal use and your own channel / social media". | After payment, with the files. |
 
 ---
 

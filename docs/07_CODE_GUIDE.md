@@ -17,12 +17,12 @@ This page is for reading and changing the code. All program code is in `paattu\`
 ```mermaid
 flowchart LR
     main[__main__.py] --> cli[cli.py<br/>doctor, presets, new-brief]
-    cli --> clip[cli_pipeline.py<br/>lyrics, generate, score,<br/>listen, pick, make, resume,<br/>report, runs, local-test,<br/>space-info]
+    cli --> clip[cli_pipeline.py<br/>lyrics, generate, score,<br/>listen, pick, deliver, make,<br/>resume, report, runs,<br/>local-test, space-info]
     cli --> clis[cli_speed.py<br/>server, batch]
     clip --> lyr[lyrics.py<br/>lyrics_qa.py]
     clip --> gen[generate.py]
     clip --> sco[score.py<br/>listen.py]
-    clip --> fin[post.py, preview.py<br/>video.py, report.py]
+    clip --> fin[post.py, preview.py<br/>video.py, report.py,<br/>deliver.py]
     clip --> runs[runs.py]
     clis --> server[server.py]
 ```
@@ -127,6 +127,7 @@ Makes `python -m paattu` work. It calls `config.setup_console()` (UTF-8 output) 
 | `strip_comments`, `has_content` | Ignore `#` lines. |
 | `detect_script(text)` | `tamil` or `tanglish` by counting letters. |
 | `parse_response(text)` | Understands JSON, the `=== TANGLISH ===` split, the old `TAMIL:`/`TANGLISH:` blocks, or a single script. |
+| `pasted_junk(text)` | Returns an explanation when the reply is really the prompt ("You are a Tamil lyricist", a `RULES` line) or text copied from a terminal (`PS F:\...>`, `python -m paattu`, a Traceback); `parse_response` then refuses it. |
 | `_gemini`, `_groq`, `_ollama` | One HTTP call each (with `httpx`). They return the reply text. |
 | `BACKENDS`, `available_backends()`, `choose_backend()` | Which backends have a key / are running. |
 | `generate_lyrics(brief, out_dir, backend, wait_for_paste)` | Writes `prompt.txt`, tries backends in order, saves `response.txt`, returns `Lyrics`. The manual backend calls `wait_for_paste`. |
@@ -225,7 +226,7 @@ Makes `python -m paattu` work. It calls `config.setup_console()` (UTF-8 output) 
 |---|---|
 | `ensure_font()` | Downloads Noto Sans Tamil Regular/Bold to `assets\fonts\` once. |
 | `align_lines(lines, words, total)` | Matches each lyric line to a stretch of whisper words, in order (never going backwards). |
-| `_fill_gaps` | Spreads unmatched lines evenly between matched ones. |
+| `_fill_gaps`, `_typical_line` | Spreads unmatched lines evenly between matched ones. Unmatched lines at the start are put just before the first matched line, one typical line length each (the median start-to-start time of neighbouring matched lines), so they don't show during the intro. |
 | `build_timed_lines` | Adds the Tanglish sub-line, shifts times by the trimmed lead silence, shows each line 0.15 s early. |
 | `build_ass(...)` | Writes an ASS subtitle file with Main/Sub/Title styles. |
 | `render_video(...)` | ffmpeg: background (colour or picture) + subtitles + audio → H.264 MP4 at 30 fps. |
@@ -244,6 +245,14 @@ Makes `python -m paattu` work. It calls `config.setup_console()` (UTF-8 output) 
 | `save_verdict`, `annotate_scores`, `run_verdict` | The verdict in `run.json` and per take in `scores.json`; old runs get it derived once. |
 | `lenient_would_pass(row)` | Strict recall < 70 % ≤ lenient. |
 | `report_result(run)` | The short result for `runs`, from `run.json["verdict"]`. |
+
+### `deliver.py`
+
+| name | what it does |
+|---|---|
+| `build_delivery(run)` | Makes `RUN\deliver\` (rebuilt each time): copies `final.mp3`, both videos, the lyrics and `preview.mp3`, writes the two messages. Raises `FileNotFoundError` when there is no `final\final.mp3`. Returns a `Delivery` with `copied` and `missing` file names. |
+| `whatsapp_message(brief, files)` | The after-payment message in Tanglish: the file list and `LICENCE_LINE`. |
+| `preview_message(brief)` | The before-payment message that goes with `preview.mp3`. |
 
 ### `server.py`, `timings.py`, `listen.py`
 
@@ -269,6 +278,10 @@ Each command is a function with `@app.command()`. The real work is in `do_lyrics
 | `cmd_for`, `print_next`, `eta_line` | Paste-ready "Next:" hints; the ETA line. |
 | `batch` (in `cli_speed.py`) | Phase 1 lyrics/approval for all, phase 2 generation through the worker, phase 3 scoring + summary. |
 | `_fail(msg)` | Prints a red `ERROR:` and exits with code 1. |
+| `ask(label, default)`, `typed_enter(text)` (in `cli.py`) | Every question in `new-brief` and the approval question go through `ask`, which refuses a typed "Enter" ("Enter", "Enter (happy)") and says to press the key. "entertaining" is still a valid answer. |
+| `_ask_tamil_name(latin)` (in `cli.py`) | Blank Tamil name → shows 3 guesses from `tamil.transliterate_name` and saves the chosen one as `tamil_name`. |
+| `_wait_for_paste(prompt, response, open_editor)` | Manual lyrics: shows the run id in big digits (`big_text`, `show_run_id`), opens this run's `prompt.txt` / `response.txt` (`--open`, default on), and refuses a reply that `lyrics.pasted_junk` flags (the prompt itself, or terminal text such as `PS F:\...>`). |
+| `print_play_summary(run)` | End of `pick` / `make`: the paths of `final.mp3`, `preview.mp3`, `video_9x16.mp4`, a reminder to rate, and the `deliver` command. |
 
 ---
 
@@ -353,6 +366,7 @@ No GPU, no internet, no ACE-Step and no API keys are needed. LLM calls, the Spac
 | `test_m1_fixes.py` | v0.2 fixes: transcript/timing cache by hash, archive and `--replace`, Tanglish-only scoring and videos, short ids and quoted hints, partial takes and resume of missing takes, verdict in `run.json`, `new-brief` re-asking, requirements/.env/notebook checks, manual-mode message. |
 | `test_m3_tamil.py` | Tamil default, short-song prompt and QA warnings, `--bpm`/`--clarity`, lenient matching (with the docs/06 transcript), `listen` ratings and ranking, chorus-start preview. |
 | `test_m4_speed.py` | Worker loop with a fake engine (model reuse, reload, cancel, stop, idle timeout, bad requests), client liveness, LocalBackend routing, `batch`, ETA maths. |
+| `test_v021.py` | v0.2.1: typed "Enter" refused, Tamil name guesses, த for an initial D, big run id, pasted prompt / terminal text refused, `--open`, `deliver` folder and messages, play summary, the real bpm in the report, subtitle timing of unmatched opening lines (with the times of run 115951). |
 | `test_docs.py` | docs/03's option reference matches `--help`. |
 | `test_docs_pdf.py` | Links between docs become anchors; `build_docs_pdf.py` writes a non-empty PDF and HTML with drawn diagrams (skipped without Edge or Chrome). |
 

@@ -150,6 +150,27 @@ def has_content(text: str) -> bool:
     return bool(strip_comments(text).strip())
 
 
+# Signs that response.txt holds the wrong thing: our own prompt, or text copied from a terminal.
+_JUNK_SIGNS = [
+    (re.compile(r"You are a Tamil lyricist", re.IGNORECASE), "the prompt (prompt.txt), not the chatbot's reply"),
+    (re.compile(r"^\s*(RULES|BRIEF)\s*$|^STRUCTURE \(use exactly", re.MULTILINE), "the prompt (prompt.txt), not the chatbot's reply"),
+    (re.compile(r"^OUTPUT: only a JSON", re.MULTILINE), "the prompt (prompt.txt), not the chatbot's reply"),
+    (re.compile(r"^\s*PS [A-Za-z]:\\", re.MULTILINE), "text copied from the PowerShell terminal"),
+    (re.compile(r"^\s*[A-Za-z]:\\[^\n]*>", re.MULTILINE), "text copied from a terminal"),
+    (re.compile(r"python -m paattu|Traceback \(most recent call last\)"), "text copied from the terminal"),
+]
+
+
+def pasted_junk(text: str) -> str:
+    """'' if the text may be lyrics; else a plain explanation of what was pasted by mistake."""
+    body = strip_comments(text)
+    for rx, what in _JUNK_SIGNS:
+        if rx.search(body):
+            return (f"response.txt contains {what}. Delete everything below the # lines, then paste ONLY "
+                    "the chatbot's reply (the lyrics with [verse]/[chorus] tags, or its JSON) and save.")
+    return ""
+
+
 def detect_script(text: str) -> str:
     """'tamil' if most letters are Tamil script, 'tanglish' if Latin, '' if no letters."""
     from .tamil import is_tamil_char  # noqa: PLC0415
@@ -169,6 +190,9 @@ def parse_response(text: str) -> dict:
     t = re.sub(r"^```(?:json)?\s*|\s*```$", "", t, flags=re.IGNORECASE | re.MULTILINE).strip()
     if not t:
         raise LyricsBackendError("response is empty")
+    junk = pasted_junk(t)
+    if junk:
+        raise LyricsBackendError(junk)
     m = re.search(r"\{.*\}", t, flags=re.DOTALL)
     if m:
         try:

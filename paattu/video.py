@@ -87,6 +87,14 @@ def align_lines(lines: list[str], words: list[dict], total: float, min_score: fl
     return _fill_gaps(spans, total)
 
 
+def _typical_line(spans: list) -> float:
+    """Median start-to-start time of two neighbouring lines that were both matched (fallback 4 s)."""
+    gaps = sorted(b[0] - a[0] for a, b in zip(spans, spans[1:]) if a is not None and b is not None and b[0] > a[0])
+    if not gaps:
+        return 4.0
+    return min(8.0, max(2.0, gaps[len(gaps) // 2]))
+
+
 def _fill_gaps(spans: list, total: float) -> list[tuple[float, float, bool]]:
     n = len(spans)
     if n == 0:
@@ -103,8 +111,14 @@ def _fill_gaps(spans: list, total: float) -> list[tuple[float, float, bool]]:
         j = i
         while j < n and out[j] is None:
             j += 1
-        left = out[i - 1][1] if i > 0 else 0.5
         right = out[j][0] if j < n else total - 0.5
+        if i > 0:
+            left = out[i - 1][1]
+        else:
+            # unmatched opening lines are sung just before the first matched line, not during the
+            # instrumental intro: give each a typical line length, counted back from `right`
+            typical = _typical_line(out)
+            left = max(0.5, right - typical * (j - i))
         step = max(0.5, (right - left) / (j - i))
         for k in range(i, j):
             out[k] = (left + (k - i) * step, left + (k - i + 1) * step, False)

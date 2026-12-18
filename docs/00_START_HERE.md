@@ -10,17 +10,20 @@
 
 ## What goes in, what comes out
 
-**In:** one brief file, for example `briefs\example_birthday.yaml`:
+**In:** one brief file, for example `briefs\birthday-divya.yaml` (the brief of your first real v0.2 song, shortened):
 
 ```yaml
-recipient_name: Priya
-tamil_name: "பிரியா"
-occasion: 25th birthday
-memories: ["college canteen chai", "Kodaikanal rain trip", "exam notes for everyone"]
+recipient_name: Divya
+tamil_name: "திவ்யா"
+occasion: 30th birthday
+relationship: sister
+memories: ["Madurai-la cycle ride", "first salary treat", "terrace-la late night pechu"]
 preset: birthday
+language: tamil
+length: short
 ```
 
-**Out:** a **run folder** such as `runs\20261216-123731_birthday-priya\`. Its `final\` folder holds:
+**Out:** a **run folder** such as `runs\20261218-115951_birthday-divya\`. Its `final\` folder holds:
 
 | file | what it is |
 |---|---|
@@ -31,17 +34,26 @@ preset: birthday
 | `video_16x9.mp4` | A wide lyric video for YouTube. |
 | `lyrics.ta.txt`, `lyrics.tanglish.txt` | The lyrics in Tamil script and in Tanglish (Tamil written with English letters). |
 
-The run folder also has `report.md`, a short report that says **PASS** or **FAIL** for each quality check.
+The run folder also has `report.md`, a short report that says **PASS** or **FAIL** for each quality check, and (after `deliver`) a `deliver\` folder with exactly the files to send plus ready WhatsApp messages.
 
 ## Quick start: your daily flow
 
+### Golden rules
+
+> **Read these four before every order.** Each one comes from a real mistake.
+>
+> 1. **The terminal is only for commands.** Type `python -m paattu ...` lines there, nothing else. Never paste lyrics, YAML or chatbot text into the terminal.
+> 2. **Tamil text, YAML and lyrics go into files, opened in PyCharm** (or Notepad): `briefs\*.yaml`, `response.txt`, `lyrics.ta.txt`. Save with Ctrl+S.
+> 3. **"Enter" means the Enter key.** When the screen says "press Enter" or shows a value in `[brackets]`, press the key. Never type the word `Enter`.
+> 4. **Check the run id in the path before you paste.** paattu shows the run id in big digits (for example `115951`). The `response.txt` you open must be in the folder with that number in its name.
+
 This assumes the setup in [04_SETUP_AND_CONFIG.md](04_SETUP_AND_CONFIG.md) is already done on your PC (it is, on your GTX 1650 PC).
 
-**Time on the GTX 1650:** the model needs about **6 to 7 minutes to load**. Load it once per session with `server start --wait`. After that, one 60-second take takes about **1 to 2 minutes** through the warm worker (measured: 63 s), or 2 to 5 minutes for the first job after the PC sat idle. If RAM is full (a browser open), a take can take 6 to 10 minutes. Close other apps and use `--takes 2`.
+**Time on the GTX 1650:** the model needs about **6 to 7 minutes to load**. Load it once per session with `server start --wait`. After that, one 60-second take takes about **1 to 5 minutes** through the warm worker. Your first real song (run 115951) made 2 takes in **7.2 minutes**: 292 s for the first take (the worker had been idle) and 137 s for the second. If RAM is full (a browser open), a take can take 6 to 10 minutes. Close other apps and use `--takes 2`.
 
-### 1. Open PowerShell and get ready
+### 1. Open the terminal and get ready
 
-Open **PowerShell** (or the Terminal tab in PyCharm) and type these three lines. The quotes are needed because the path has a space:
+Use the **Terminal tab inside PyCharm** (View > Tool Windows > Terminal), with the project open. It already starts in the project folder, and your files are one click away. Avoid a separate Windows PowerShell window: it starts in `C:\Users\...`, where paattu commands fail. If you do use one, type all three lines. The quotes are needed because the path has a space:
 
 ```powershell
 cd "F:\AI automation\paattu-studio\Main_content"
@@ -69,7 +81,7 @@ This starts the ACE-Step worker in the background and waits until the model is l
 python -m paattu new-brief
 ```
 
-Answer the questions. Press **Enter** to accept the value in `[brackets]`. At the end it prints where it saved the brief and the next command:
+Answer the questions. Press the **Enter key** to accept the value in `[brackets]` (don't type the word "Enter": paattu refuses it and asks again). When you leave the Tamil name blank, it shows its guesses, for example `1) திவ்யா   2) திவ்ய   3) டிவ்யா`. Press Enter to take guess 1, type 2 or 3, or type the right spelling. At the end it prints where it saved the brief and the next command:
 
 ```
 Saved F:\AI automation\paattu-studio\Main_content\briefs\birthday-divya.yaml
@@ -84,20 +96,39 @@ python -m paattu make briefs\birthday-divya.yaml --takes 2 --clarity
 
 `--clarity` sings 10 % slower and asks for clearer words. Then follow the screen. With your current `.env` (`LYRICS_BACKEND=manual`) this happens:
 
-1. **Paste the lyrics.** Notepad opens `prompt.txt` and `response.txt`. Copy all of `prompt.txt` into any free chatbot (Gemini, ChatGPT, Claude...). Paste the chatbot's reply into `response.txt`, **below** the lines that start with `#`. Save, and press **Enter** in PowerShell.
+1. **Paste the lyrics.** paattu shows the run id in big digits (for example `115951`) and opens **this run's** `prompt.txt` and `response.txt` in your editor (`--no-open` turns that off). Copy all of `prompt.txt` into any free chatbot (Gemini, ChatGPT, Claude...). Paste **only the chatbot's reply** into `response.txt`, **below** the lines that start with `#`. Save with Ctrl+S, and press the **Enter key** in the terminal. If `response.txt` holds the prompt itself or text copied from the terminal, paattu says `Not accepted` and waits for you to fix it.
 2. **Approve.** The lyrics and the QA result are printed (QA = an automatic check of the lyrics). Read them. Type `y` to approve, `r` to check again after you edit the files, or `q` to stop.
 3. **Wait.** An ETA line tells you how long. The takes are generated (about 2 to 5 minutes for 2 takes with the warm worker), then scored by whisper on the CPU (about 2 to 4 minutes).
 4. **Listen and rate.** paattu asks "Listen to the top takes and rate them now?". Press Enter. Each take opens in your music player. Type **clarity** and **overall** from 1 to 5 (Enter skips). Only type a number here, not a command. Your ratings decide the ranking.
 5. **Pick.** A table of the top takes appears. Press **Enter** to accept the best one, or type another take number.
-6. The song is mastered, and the preview (starting at the first chorus) and the two videos are made. It ends with `Done. Outputs in ...\final`.
+6. The song is mastered, and the preview (starting at the first chorus) and the two videos are made. The end of the screen lists the 3 files to play and the next command:
 
-### 5. Play the files and check the report
+```
+───────────────── Play these before you send anything ─────────────────
+  full song:                      "...\runs\20261218-115951_birthday-divya\final\final.mp3"
+  preview (send before payment):  "...\runs\20261218-115951_birthday-divya\final\preview.mp3"
+  video:                          "...\runs\20261218-115951_birthday-divya\final\video_9x16.mp4"
+  No ratings yet: your ears decide, not the score. Rate with python -m paattu listen 115951
+When it sounds right: python -m paattu deliver 115951
+```
+
+### 5. Play the files, check the report, make the deliver folder
 
 See [Play the songs](#play-the-songs) below. To read the PASS/FAIL report of the latest run:
 
 ```powershell
 python -m paattu report
 ```
+
+**FAIL is not the end.** Your first real song (run 115951) says FAIL (whisper heard 62 % of the words, the bar is 70 %), but it sounds good by ear. Your ears decide: see [FAIL but sounds good](06_QUALITY_SCORING.md#fail-but-sounds-good).
+
+When the song sounds right to you, make the folder with everything to send:
+
+```powershell
+python -m paattu deliver 115951
+```
+
+It makes `runs\<run>\deliver\` with `final.mp3`, both videos, the lyrics, `preview.mp3`, and two ready messages: `preview_message.txt` (send with the preview, before payment) and `whatsapp_message.txt` (send with the full files, after payment).
 
 ### 6. Stop the worker at the end of the day
 
@@ -110,10 +141,10 @@ This frees about 10 GB of RAM.
 **If it stops** for any reason (you pressed `q`, a crash, you closed the window), it prints a `resume` command. Run it to carry on from where it stopped, for example:
 
 ```powershell
-python -m paattu resume 123731
+python -m paattu resume 115951
 ```
 
-**Want to rate again, or pick another take?** `python -m paattu listen 123731`, then `python -m paattu pick 123731 2`.
+**Want to rate again, or pick another take?** `python -m paattu listen 115951`, then `python -m paattu pick 115951 2`, then `python -m paattu deliver 115951` again.
 
 **Several songs?** Write one brief per song (`python -m paattu new-brief`), then let `batch` do the waiting. It asks for all the lyrics approvals first, then generates every song unattended and scores them. Then `listen` and `pick` each run:
 
@@ -126,12 +157,14 @@ python -m paattu batch briefs\order_*.yaml --takes 2 --clarity
 All finished files are in the run's `final\` folder. Run these from the project folder. Replace the run folder name with yours (`python -m paattu runs` lists them). `start` opens a file in its normal Windows program.
 
 ```powershell
-start "runs\20261216-114311_birthday-priya\final\final.mp3"       # the full song
-start "runs\20261216-114311_birthday-priya\final\preview.mp3"     # 20 s watermarked sample
-start "runs\20261216-114311_birthday-priya\final\video_9x16.mp4"  # tall video (Reels, Shorts, status)
-start "runs\20261216-114311_birthday-priya\final\video_16x9.mp4"  # wide video (YouTube)
-explorer "runs\20261216-114311_birthday-priya\final"              # open the folder
+start "runs\20261218-115951_birthday-divya\final\final.mp3"       # the full song
+start "runs\20261218-115951_birthday-divya\final\preview.mp3"     # 20 s watermarked sample
+start "runs\20261218-115951_birthday-divya\final\video_9x16.mp4"  # tall video (Reels, Shorts, status)
+start "runs\20261218-115951_birthday-divya\final\video_16x9.mp4"  # wide video (YouTube)
+explorer "runs\20261218-115951_birthday-divya\final"              # open the folder
 ```
+
+You don't need to type these paths: `make` and `pick` print the full path of each file at the end, and in PyCharm's terminal you can Ctrl+click a path to open it.
 
 **Open the `final\` folder of the newest finished run** (one line, no need to type the run name):
 
@@ -143,7 +176,9 @@ To listen to the raw takes before you pick, use `python -m paattu listen <run>`.
 
 ## What to deliver to a customer
 
-1. **Before payment, send only the preview:** `final\preview.mp3`. It is 20 seconds long, starts at the first chorus, and has a beep every 6 seconds (a watermark). Never send `final.mp3`, `final.wav` or the videos before payment.
+`python -m paattu deliver RUN` puts every file below into `RUN\deliver\`, with the two messages ready to copy into WhatsApp.
+
+1. **Before payment, send only the preview:** `deliver\preview.mp3` (the same file as `final\preview.mp3`), with the text of `deliver\preview_message.txt`. It is 20 seconds long, starts at the first chorus, and has a beep every 6 seconds (a watermark). Never send `final.mp3`, `final.wav` or the videos before payment.
 2. **After payment, send the finished files:**
 
    | file | for |
@@ -171,9 +206,9 @@ From a WhatsApp message to a happy customer. paattu does steps 2 to 4. Payment a
 | 3. Song | Make the song. Paste and approve the lyrics, then wait. | `python -m paattu make briefs\birthday-divya.yaml --takes 2 --clarity` | `runs\<date-time>_<name>\` |
 | 4. Choose | Listen and rate the takes, then pick the best. (`make` asks both. Use these commands to do it again.) | `python -m paattu listen <run>` then `python -m paattu pick <run> <take>` | `runs\<run>\final\` |
 | 5. Check | Read the PASS/FAIL report. Listen to the whole song yourself. Check that the name sounds right. | `python -m paattu report <run>` | `runs\<run>\report.md` |
-| 6. Preview | Send **only** the preview on WhatsApp. It is 20 s with a beep watermark. | `explorer "runs\<run>\final"` | `final\preview.mp3` |
+| 6. Preview | Make the deliver folder. Send **only** the preview, with the preview message. It is 20 s with a beep watermark. | `python -m paattu deliver <run>` | `deliver\preview.mp3`, `deliver\preview_message.txt` |
 | 7. Payment | The customer pays (UPI or your usual way). Wait until the money has arrived. | – | your payment app |
-| 8. Delivery | Send the finished files and the licence wording (see [What to deliver to a customer](#what-to-deliver-to-a-customer)). | – | `final.mp3`, `video_9x16.mp4`, `video_16x9.mp4`, `lyrics.ta.txt` |
+| 8. Delivery | Send the finished files with the delivery message. It has the licence line (see [What to deliver to a customer](#what-to-deliver-to-a-customer)). | `explorer "runs\<run>\deliver"` | `final.mp3`, `video_9x16.mp4`, `video_16x9.mp4`, `lyrics.ta.txt`, `whatsapp_message.txt` |
 | 9. Referral | A day later, ask: did they like it? Can you use it as a sample? Do they know someone with a birthday or wedding coming up? | – | your WhatsApp chat |
 
 **Tips:**

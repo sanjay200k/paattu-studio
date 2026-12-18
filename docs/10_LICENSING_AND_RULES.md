@@ -108,5 +108,5 @@ Why "personal / channel use" and not "full rights":
 - [ ] Lyrics QA passed, or any override was for a reason you understand.
 - [ ] You listened to the final song yourself. The name is pronounced acceptably.
 - [ ] `report.md` checked (PASS, or FAIL for a reason you accept).
-- [ ] Preview sent first. Final files after payment.
-- [ ] Licence wording ("personal / channel use") given to the customer.
+- [ ] Preview sent first. Final files after payment. (`python -m paattu deliver RUN` puts both sets, with ready messages, in `RUN\deliver\`.)
+- [ ] Licence wording ("personal / channel use") given to the customer. `whatsapp_message.txt` has the line "Licence: for personal use and your own channel / social media."

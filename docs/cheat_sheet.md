@@ -1,40 +1,40 @@
 # Cheat sheet
 
-One page for every day. All commands run in PowerShell. Details: [Start here](00_START_HERE.md).
+One page for every day. All commands run in **PyCharm's Terminal tab**. Details: [Start here](00_START_HERE.md).
+
+> **Golden rules.** 1. **Terminal = only commands** (`python -m paattu ...`), never lyrics, YAML or chatbot text. 2. **Tamil, YAML and lyrics = files in PyCharm**, saved with Ctrl+S. 3. **"Enter" means the key**, never type the word. 4. **Check the run id in the path before you paste** (`115951` in `runs\20261218-115951_birthday-divya\response.txt`).
 
 ## Daily commands
 
 | # | what | type this |
 |---|---|---|
-| 1 | Go to the project folder | `cd "F:\AI automation\paattu-studio\Main_content"` |
-| 2 | Turn on the venv | `.venv\Scripts\Activate.ps1` |
-| 3 | Show Tamil letters | `chcp 65001` |
-| 4 | Load the model once (6 to 7 min) | `python -m paattu server start --wait` |
-| 5 | Write the brief (answer the questions) | `python -m paattu new-brief` |
-| 6 | Make the song | `python -m paattu make briefs\birthday-divya.yaml --takes 2 --clarity` |
-| 7 | Rate the takes again (optional) | `python -m paattu listen 123731` |
-| 8 | Pick another take (optional) | `python -m paattu pick 123731 2` |
-| 9 | Open the finished files | `explorer "runs\20261216-123731_birthday-priya\final"` |
+| 1 | Go to the project folder (a new window only) | `cd "F:\AI automation\paattu-studio\Main_content"` |
+| 2 | Turn on the venv, show Tamil letters | `.venv\Scripts\Activate.ps1` then `chcp 65001` |
+| 3 | Load the model once (6 to 7 min) | `python -m paattu server start --wait` |
+| 4 | Write the brief (answer the questions) | `python -m paattu new-brief` |
+| 5 | Make the song | `python -m paattu make briefs\birthday-divya.yaml --takes 2 --clarity` |
+| 6 | Rate the takes again (optional) | `python -m paattu listen 115951` |
+| 7 | Pick another take (optional) | `python -m paattu pick 115951 2` |
+| 8 | Make the folder to send | `python -m paattu deliver 115951` |
+| 9 | Open it | `explorer "runs\20261218-115951_birthday-divya\deliver"` |
 | 10 | End of the day: free the RAM | `python -m paattu server stop` |
 
-`123731` is the run id: the time part of the run folder name. `python -m paattu runs` lists them.
+`115951` is the run id: the time part of the run folder name. `python -m paattu runs` lists them.
 
-## 5 common errors
+## Common errors
 
 | you see | fix |
 |---|---|
 | `No module named paattu` | Wrong folder or venv. Do steps 1 and 2 again. |
 | Tamil shows as `????` | Type `chcp 65001` in this window. |
-| `could not parse lyrics response` | Delete the chatbot's chat text from `response.txt`. Keep only lyrics. Then `python -m paattu resume <run>`. |
-| `CUDA out of memory` or a take is very slow | Close the browser and other apps. Use `--takes 2`. |
-| Typed a command at `clarity 1-5:` | Press Enter to skip, or Ctrl+C. Then type the command at the `PS ...>` prompt. |
+| `Not accepted: response.txt contains ...` | You pasted the prompt or terminal text. Keep only the chatbot's reply, save, press Enter. |
+| `Press the Enter key, don't type it.` | You typed "Enter". Press the key instead. |
+| A take is very slow, or `CUDA out of memory` | Close the browser and other apps. Use `--takes 2`. |
 
 ## Where the outputs are
 
 | what | where |
 |---|---|
-| Briefs | `briefs\<preset>-<name>.yaml` |
-| One song's folder | `runs\<date>-<time>_<preset>-<name>\` |
-| Raw takes | `runs\<run>\takes\take_01.wav`, `take_02.wav`, ... |
 | PASS/FAIL report | `runs\<run>\report.md` (or `python -m paattu report`) |
-| Files for the customer | `runs\<run>\final\`: `preview.mp3` before payment; `final.mp3`, `video_9x16.mp4`, `video_16x9.mp4` after |
+| Files to play | `runs\<run>\final\`: `final.mp3`, `preview.mp3`, `video_9x16.mp4` |
+| Files to send | `runs\<run>\deliver\`: `preview.mp3` + `preview_message.txt` before payment; the rest + `whatsapp_message.txt` after |
