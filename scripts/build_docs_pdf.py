@@ -64,6 +64,10 @@ MERMAID_FONT_PX = 16
 MAX_DIAGRAM_SCALE = 0.85  # 16 px labels -> at most about 10 pt on paper, so diagrams don't fill pages
 MIN_DIAGRAM_PT = 9.0
 SHORT_CODE_LINES = 15
+KEEP_TABLE_ROWS = 12  # a table with this many body rows or fewer is never split over two pages
+EDGE_ROWS = 4         # a longer table never leaves fewer rows than this alone on a page
+BREAK_AFTER = "_\\/-"  # inside table cells, code may wrap only after these and at spaces
+NEAR_EMPTY_CHARS = 300
 
 BROWSER_CANDIDATES = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -141,9 +145,15 @@ def _markdown():
     def code_inline(_self, tokens, idx, _options, _env):
         # allow line breaks after path separators etc., so long names wrap without splitting plain words
         text = html.escape(tokens[idx].content)
-        if len(text) > 12:
-            text = re.sub(r"([\\/._=,|-]+)", r"\1<wbr>", text)
-        return f"<code>{text}</code>"
+        long = len(text) > 12
+
+        def piece(m):
+            t = m.group(0)
+            if m.group(1):  # an option such as --takes never breaks
+                return f'<span class="nw">{t}</span>'
+            # never after "." (file.mp3 stays whole)
+            return re.sub(r"([\\/_=,|]+|(?<=\w)-+)(?=.)", r"\1<wbr>", t) if long else t
+        return f"<code>{re.sub(rf'({OPTION_RE})|[^ ]+?(?=(?:{OPTION_RE})| |$)', piece, text)}</code>"
 
     md.add_render_rule("code_inline", code_inline)
     return md
@@ -182,15 +192,86 @@ def keep_with_next(body: str) -> str:
     small = (r'<p>.*?</p>|<pre class="[^"]*short[^"]*">.*?</pre>|<pre class="mermaid-src">.*?</pre>'
              r'|<blockquote>.*?</blockquote>|<div class="tbl"><table>.*?</table></div>|<ul>.*?</ul>|<ol[^>]*>.*?</ol>')
 
+    def too_long(block: str) -> bool:
+        if block.startswith('<div class="tbl">') and block.count("<tr>") > KEEP_TABLE_ROWS + 1:
+            return True  # a long table may run over pages; its header row repeats
+        return block.startswith(("<ul>", "<ol")) and (block.count("<li") > 8 or bool(re.search(r"<[uo]l", block[3:])))
+
     def wrap(m):
         block = m.group(3)
-        if block.startswith('<div class="tbl">') and block.count("<tr>") > 8:
-            return m.group(0)  # a long table may run over pages; its header row repeats
-        if block.startswith(("<ul>", "<ol")) and (block.count("<li") > 8 or re.search(r"<[uo]l", block[3:])):
+        return m.group(0) if too_long(block) else f'<div class="keep">{m.group(1)}\n{block}</div>'
+
+    def lead(m):  # a bold lead-in line such as "**Which to use:**" stays with the block after it
+        block = m.group(3)
+        if too_long(block):
             return m.group(0)
+        if m.group(2):  # the lead-in already closes a heading's keep block: extend that block
+            return f"{m.group(1)}\n{block}</div>"
         return f'<div class="keep">{m.group(1)}\n{block}</div>'
 
-    return re.sub(rf'(<h([2-4])[^>]*>.*?</h\2>)\s*({small})', wrap, body, flags=re.S)
+    body = re.sub(rf'(<h([2-4])[^>]*>.*?</h\2>)\s*({small})', wrap, body, flags=re.S)
+    return re.sub(rf'(<p><strong>[^<]{{1,60}}:</strong></p>)\s*(</div>)?\s*({small})', lead, body, flags=re.S)
+
+
+def code_breaks(table: str) -> str:
+    """Inside a table, code may wrap only after _ \\ / (a <wbr>), after "-" or at a space, never
+    in the middle of a word: field names, commands and file names stay readable."""
+    def put(m):
+        out = []
+        for part in re.split(r"( +)", re.sub(r"<[^>]+>", "", m.group(2))):
+            if not part.strip():
+                out.append(part)
+                continue
+            # each piece ends with a break character; "-" only after a letter or digit (never "--" / "takes")
+            segs = [x for x in re.sub(r"([_\\/]|(?<=\w)-)", "\\1\x00", part).split("\x00") if x]
+            out.append("<wbr>".join(f'<span class="nw">{seg}</span>' for seg in segs))
+        return m.group(1) + "".join(out) + "</code>"
+    return re.sub(r"(<code[^>]*>)(.*?)</code>", put, table, flags=re.S)
+
+
+OPTION_RE = r"(?<![\w-])--?[A-Za-z][\w-]*"
+
+
+def keep_options_whole(body: str) -> str:
+    """In code blocks, an option such as --takes never wraps after its first dash."""
+    def in_pre(m):
+        return re.sub(r">([^<]*)<", lambda t: ">" + re.sub(OPTION_RE, r'<span class="nw">\g<0></span>', t.group(1)) + "<",
+                      m.group(0))
+    return re.sub(r"<pre[^>]*>.*?</pre>", in_pre, body, flags=re.S)
+
+
+def group_tables(body: str, prefix: str) -> str:
+    """Every body row gets an id (so the build can check on which page it lands). A table with at most
+    KEEP_TABLE_ROWS rows is never split; a longer one keeps its first and last EDGE_ROWS rows together,
+    so no page holds only a few of its rows."""
+    n = 0
+
+    def one(m):
+        nonlocal n
+        n += 1
+        t = code_breaks(m.group(0))
+        head, sep, rest = t.partition("<tbody>")
+        if not sep:
+            return t
+        inner, _, tail = rest.partition("</tbody>")
+        rows = re.findall(r"<tr>.*?</tr>", inner, flags=re.S)
+        rows = [r.replace("<tr>", f'<tr id="{prefix}-t{n}r{k}">', 1) for k, r in enumerate(rows, 1)]
+        if len(rows) <= KEEP_TABLE_ROWS:
+            return (head.replace('<div class="tbl">', '<div class="tbl keep">', 1)
+                    + "<tbody>\n" + "\n".join(rows) + "\n</tbody>" + tail)
+        first, mid, last = rows[:EDGE_ROWS], rows[EDGE_ROWS:-EDGE_ROWS], rows[-EDGE_ROWS:]
+        return (head + '<tbody class="keep">\n' + "\n".join(first) + "\n</tbody>\n<tbody>\n" + "\n".join(mid)
+                + '\n</tbody>\n<tbody class="keep">\n' + "\n".join(last) + "\n</tbody>" + tail)
+
+    return re.sub(r'<div class="tbl"><table>.*?</table></div>', one, body, flags=re.S)
+
+
+def table_rows(html_text: str) -> dict[str, list[str]]:
+    """table key (e.g. d05-t1) -> the ids of its body rows, in order."""
+    out: dict[str, list[str]] = {}
+    for rid in re.findall(r'<tr id="([^"]+-t\d+r\d+)"', html_text):
+        out.setdefault(rid.rsplit("r", 1)[0], []).append(rid)
+    return out
 
 
 def convert(path: Path) -> Chapter:
@@ -230,7 +311,7 @@ def convert(path: Path) -> Chapter:
     body = re.sub(r"<li>\[x\] ", '<li class="task">&#9745; ', body, flags=re.I)
     body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
     body = body.replace("<table>", '<div class="tbl"><table>').replace("</table>", "</table></div>")
-    ch.html = keep_with_next(body)
+    ch.html = group_tables(keep_with_next(keep_options_whole(body)), ch.prefix)
     return ch
 
 
@@ -306,10 +387,12 @@ blockquote { margin: 8pt 0; padding: 4pt 10pt; border-left: 3px solid var(--acce
 table { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; font-size: 9.6pt; line-height: 1.35; table-layout: auto; }
 thead { display: table-header-group; }
 th, td { border: 1px solid var(--line); padding: 3pt 5pt; vertical-align: top; text-align: left;
-         overflow-wrap: break-word; word-break: normal; hyphens: manual; }
+         overflow-wrap: normal; word-break: normal; hyphens: manual; }
 th { background: #eef2f6; }
 tr { break-inside: avoid; page-break-inside: avoid; }
-td code, th code { font-size: 8.8pt; overflow-wrap: anywhere; }
+td code, th code { font-size: 8.8pt; overflow-wrap: normal; word-break: normal; }
+.nw { white-space: nowrap; }
+.tbl.keep, tbody.keep { break-inside: avoid; page-break-inside: avoid; }
 li.task { list-style: none; margin-left: -1.2em; }
 hr { border: none; border-top: 1px solid var(--line); margin: 14pt 0; }
 .diagram { margin: 8pt 0 12pt; break-inside: avoid; page-break-inside: avoid; text-align: center; }
@@ -560,6 +643,8 @@ def assemble(chapters: list[Chapter], appendix: str, toc_entries, pages, svgs: l
     if not screen:  # invisible links, so the PDF records where every diagram and heading is (for the checks)
         targets = [f"diagram-{i}" for i in range(1, len(svgs) + 1)]
         targets += [hid for ch in chapters for lvl, hid, _ in ch.headings if lvl >= 3]
+        targets += [rid for ch in chapters + ([cheat] if cheat else []) for ids in table_rows(ch.html).values()
+                    for rid in ids]
         body.append('<p style="height:0;margin:0;overflow:hidden">'
                     + "".join(f'<a href="#{t}">.</a>' for t in targets) + "</p>")
     for ch in chapters:
@@ -639,6 +724,20 @@ class Browser:
         r = self.call("Page.printToPDF", {"printBackground": True, "preferCSSPageSize": True,
                                           "displayHeaderFooter": False, "generateTaggedPDF": True})
         return base64.b64decode(r["data"])
+
+    def wide_tables(self) -> list[str]:
+        """Ids of the first row of tables wider than the A4 text width (call after pdf(): print layout)."""
+        self.call("Emulation.setEmulatedMedia", {"media": "print"})
+        self.call("Emulation.setDeviceMetricsOverride", {"width": CONTENT_WIDTH_PX, "height": 1100,
+                                                          "deviceScaleFactor": 1, "mobile": False})
+        try:
+            return self.evaluate("""[...document.querySelectorAll('div.tbl')].filter(d => {
+                const t = d.querySelector('table');
+                return t.getBoundingClientRect().width > document.querySelector('main').clientWidth + 1;
+              }).map(d => (d.querySelector('tbody tr[id]') || {}).id || d.textContent.slice(0, 40))""")
+        finally:
+            self.call("Emulation.clearDeviceMetricsOverride")
+            self.call("Emulation.setEmulatedMedia", {"media": ""})
 
     def close(self) -> None:
         try:
@@ -785,7 +884,82 @@ def find_secrets(text: str) -> list[str]:
     return out
 
 
-def near_empty_pages(texts: list[str], limit: int = 300) -> list[tuple[int, int]]:
+def table_split_problems(found: dict[str, int], tables: dict[str, list[str]]) -> list[str]:
+    """Tables of <= KEEP_TABLE_ROWS rows on two pages, or a page with fewer than EDGE_ROWS rows of a table."""
+    out = []
+    for key, ids in tables.items():
+        pages = [found.get(i) for i in ids]
+        if None in pages:
+            out.append(f"{key}: no page found for some rows")
+            continue
+        per_page: dict[int, int] = {}
+        for pg in pages:
+            per_page[pg] = per_page.get(pg, 0) + 1
+        if len(per_page) == 1:
+            continue
+        if len(ids) <= KEEP_TABLE_ROWS or min(per_page.values()) < EDGE_ROWS:
+            out.append(f"{key} ({len(ids)} rows): rows per page {per_page}")
+    return out
+
+
+def split_words(texts: list[str], tokens: set[str]) -> list[tuple[int, str]]:
+    """(page, "prese/t") for known names (fields, commands, options, file names) that the PDF breaks
+    over two lines anywhere but right after _ - \\ or /."""
+    tokens = {t for t in tokens if len(t) >= 4}
+    prefixes = {t[:i] for t in tokens for i in range(1, len(t))}
+    out = []
+    for pno, text in enumerate(texts, 1):
+        lines = [ln.split() for ln in text.splitlines()]
+        for i, words in enumerate(lines):
+            if not words:
+                continue
+            parts = [words[-1].lstrip("(`'\"")]
+            if parts[0] not in prefixes:
+                continue
+            for nxt in lines[i + 1:i + 4]:
+                if not nxt:
+                    break
+                parts.append(nxt[0])
+                cand = "".join(parts).rstrip(".,;:)`'\"")
+                if cand in tokens:
+                    if not all(ok_break(a) for a in parts[:-1]):
+                        out.append((pno, "/".join(parts)))
+                    break
+                if cand not in prefixes or len(nxt) > 1:
+                    break
+    return out
+
+
+def ok_break(piece: str) -> bool:
+    """A line may end inside a name only after _ \\ / or after a "-" that follows a letter or digit."""
+    return piece[-1] in "_\\/" or (piece[-1] == "-" and len(piece) > 1 and piece[-2].isalnum())
+
+
+def known_tokens(chapters: list["Chapter"], help_text: str) -> set[str]:
+    """Names that must never be broken mid-word: brief fields, commands, options, and every code
+    word inside a table cell."""
+    from paattu.brief import Brief  # noqa: PLC0415
+
+    toks = set(Brief.model_fields)
+    toks |= set(re.findall(r"--[a-z][a-z0-9-]+", help_text))
+    for ch in chapters:
+        for tbl in re.findall(r"<table>.*?</table>", ch.html, flags=re.S):
+            for code in re.findall(r"<code[^>]*>(.*?)</code>", tbl, flags=re.S):
+                plain = html.unescape(re.sub(r"<[^>]+>", "", code))
+                toks |= {w.strip(".,;:()`'\"") for w in plain.split()}
+    return {t for t in toks if t and not t.isdigit()}
+
+
+def page_heading(page: int, heading_pages: list[tuple[int, str]]) -> str:
+    """The last heading that starts on or before `page`."""
+    name = ""
+    for pg, text in heading_pages:
+        if pg <= page:
+            name = text
+    return name
+
+
+def near_empty_pages(texts: list[str], limit: int = NEAR_EMPTY_CHARS) -> list[tuple[int, int]]:
     """(page, characters) of pages with less than `limit` characters of text (spaces not counted)."""
     return [(i, n) for i, t in enumerate(texts, 1) if (n := len("".join(t.split()))) < limit]
 
@@ -956,7 +1130,24 @@ def build(out_dir: Path, browser: str | None = None, pdf: bool = True, tests: bo
             chapter_starts = {p for p, _ in starts}
             empty = near_empty_pages(body_texts)
             result["near_empty"] = empty
-            bad_empty = [(p, c) for p, c in empty if p != 1]
+            heading_pages = sorted((found[hid], txt) for ch in all_chapters for _, hid, txt in ch.headings
+                                   if hid in found)
+            bad_empty = [(p, c, page_heading(p, heading_pages)) for p, c in empty if p != 1]
+            if bad_empty:
+                errors.append("pages with under %d characters of text: " % NEAR_EMPTY_CHARS
+                              + "; ".join(f"page {p} ({c} chars, under '{h}')" for p, c, h in bad_empty))
+            tables = {k: v for ch in all_chapters for k, v in table_rows(ch.html).items()}
+            if bad_tables := table_split_problems(found, tables):
+                errors.append("tables split badly over pages: " + "; ".join(bad_tables))
+            result["tables"] = len(tables)
+            if split := split_words(texts, known_tokens(all_chapters, html.unescape(appendix))):
+                errors.append("names broken in the middle of a word: "
+                              + ", ".join(f"page {p}: {w}" for p, w in split))
+            if cheat and (found.get(cheat.prefix) != 2 or not texts[2].lstrip().startswith("Contents")):
+                errors.append(f"the cheat sheet must be exactly page 2 (it starts on page {found.get(cheat.prefix)}, "
+                              "and page 3 must be the contents)")
+            if wide := br.wide_tables():
+                errors.append(f"tables wider than the page: {wide}")
             heading_ids = {hid for ch in chapters for lvl, hid, _ in ch.headings if lvl >= 2}
             lonely = lonely_headings(body, heading_ids)
             result["lonely_headings"] = lonely
@@ -969,14 +1160,13 @@ def build(out_dir: Path, browser: str | None = None, pdf: bool = True, tests: bo
             print(f"pages: {n}; index: {len(found_terms or {})} terms; TOC passes: {attempt}")
             print("pages with < 300 characters of text: "
                   + (", ".join(f"{p} ({c})" for p, c in empty) or "none") + "  (page 1 is the cover)")
-            if bad_empty:
-                print(f"WARNING: nearly empty pages besides the cover: {bad_empty}")
             if lonely:
                 print(f"WARNING: headings alone at the bottom of a page: {lonely}")
             if png_dir:
                 tamil = next((i for i, t in enumerate(final_texts, 1) if i > 2 and len(re.findall(r"[\u0B80-\u0BFF]", t)) > 150), None)
                 diag = sorted({found[f"diagram-{i}"] for i in range(1, len(svgs) + 1) if f"diagram-{i}" in found})
-                want = sorted({1, 2, *( [tamil] if tamil else []), *diag})
+                extra = [found[h] for h in ("d05-every-field", "d04-comparison") if h in found]
+                want = sorted({1, 2, *([tamil] if tamil else []), *diag, *extra, *(p for p, *_ in bad_empty)})
                 result["png"] = render_png(pdf_out, want, png_dir)
                 result.update(tamil_page=tamil, diagram_pages=diag)
                 print(f"PNG previews in {png_dir}: pages {want} (Tamil page {tamil}, diagram pages {diag})")
@@ -989,7 +1179,8 @@ def build(out_dir: Path, browser: str | None = None, pdf: bool = True, tests: bo
         if errors:
             raise SystemExit("BUILD FAILED:\n  " + "\n  ".join(errors))
         html_out.write_text(page_html, encoding="utf-8")
-        print("checks: links OK, no secrets, diagram text >= 9 pt")
+        print("checks: links OK, no secrets, diagram text >= 9 pt, no short pages, tables kept together, "
+              "no names broken mid-word, cheat sheet = 1 page, tables fit the page")
         return result
     finally:
         br.close()

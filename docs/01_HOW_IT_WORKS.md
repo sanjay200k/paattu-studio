@@ -249,7 +249,7 @@ Your real run `20261218-115951_birthday-divya` went through every stage. Its `ru
 }
 ```
 
-(The `verdict` part is shortened here.) The timeline shows the real speed with the worker warm: lyrics pasted at 12:03, approved at 12:04, both takes done at 12:11, scored at 12:17. `"rating": null` means the takes were not rated with `listen` yet: the song was judged by ear outside paattu. Rate it so the ranking learns from you:
+(The `verdict` part is shortened here.) The timeline shows the real speed with the worker warm: lyrics pasted at 12:03, approved at 12:04, both takes done at 12:11, scored at 12:17. There is no `ratings` part and `"rating": null`: no rating reached paattu. During `make` the music player took the keyboard, so the numbers went to the player and the terminal only got Enter (= skip). Since this fix, paattu says `saved: ...` or `skipped` after each take, and asks `Rate again?` if nothing was saved. Click back in the terminal before you type. Rate it so the ranking learns from you:
 
 ```powershell
 python -m paattu listen 115951

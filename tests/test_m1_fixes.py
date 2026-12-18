@@ -381,16 +381,16 @@ def test_env_example_has_all_settings():
         assert f"\n{k}=\n" in text  # never a value in the example
 
 
-def test_notebook_fetches_main_then_branch_then_embedded():
+def test_notebook_fetches_main_then_embedded():
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("bn", config.ROOT / "scripts" / "build_colab_notebook.py")
     bn = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bn)
-    assert bn.GITHUB_BRANCHES[0] == "main" and "rebuild-v0.1" in bn.GITHUB_BRANCHES
+    assert bn.GITHUB_BRANCHES == ("main",)  # the old rebuild-v0.1 branch is not used any more
     assert bn.FETCH.index("for branch in BRANCHES") < bn.FETCH.index("shutil.copy(")
     nb = (config.NOTEBOOKS_DIR / "acestep_colab.ipynb").read_text(encoding="utf-8")
-    assert "['main', 'rebuild-v0.1']" in nb
+    assert "['main']" in nb and "rebuild-v0.1" not in nb
 
 
 # ----------------------------------------------------------------------------- 11. manual message

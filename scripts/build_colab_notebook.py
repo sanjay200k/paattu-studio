@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NB_PATH = ROOT / "notebooks" / "acestep_colab.ipynb"
 SCRIPT_PATH = ROOT / "notebooks" / "colab_generate.py"
 GITHUB_REPO = "sanjay200k/paattu-studio"
-GITHUB_BRANCHES = ("main", "rebuild-v0.1")  # tried in this order, then the embedded copy
+GITHUB_BRANCHES = ("main",)  # tried in this order, then the embedded copy
 EMBEDDED_PATH = "/content/colab_generate_embedded.py"
 
 # Section titles, in order (tests check these)

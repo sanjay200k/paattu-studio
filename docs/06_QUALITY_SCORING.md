@@ -227,7 +227,7 @@ Your first real v0.2 song (run 115951) is the textbook case: **FAIL** on the bar
 
 So recall measures "how well whisper understood it", which is lower than "how well a Tamil listener understands it". The bar is **not changed**: 70 % strict stays the line, because a take above it is almost always clear. A take below it is not automatically bad.
 
-**Your ratings decide.** The score ranks; your ears choose. Rate every run with `python -m paattu listen RUN` (clarity and overall, 1 to 5). Rated takes rank first, and your rating is saved in `run.json` next to the verdict. Run 115951 has no ratings yet (`"rating": null`), because the song was judged by ear outside paattu. Rate it, so the record shows why a FAIL was delivered.
+**Your ratings decide.** The score ranks; your ears choose. Rate every run with `python -m paattu listen RUN` (clarity and overall, 1 to 5). Rated takes rank first, and your rating is saved in `run.json` next to the verdict. Run 115951 has no ratings yet (`"rating": null`): the music player took the keyboard during `make`, so only Enter (= skip) reached paattu. Click back in the terminal before you type. Rate it, so the record shows why a FAIL was delivered.
 
 **When to trust your ears over the score:**
 

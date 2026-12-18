@@ -262,7 +262,7 @@ A **backend** is the place where ACE-Step actually runs.
   6. When cell 7 downloads `takes.zip`, go back to your PC:
      `python -m paattu resume 123731 --import takes.zip`
      (It looks in the current folder and in Downloads, including renamed copies like `takes (1).zip`.)
-- **Which code runs:** the notebook downloads `colab_generate.py` from GitHub, from branch `main` first (then the old `rebuild-v0.1` branch). If GitHub can't be reached, it uses the copy inside the notebook. So push your code changes to `main` before you use Colab.
+- **Which code runs:** the notebook downloads `colab_generate.py` from GitHub (branch `main`). If GitHub can't be reached, it uses the copy inside the notebook. So push your code changes to `main` before you use Colab.
 - **Limits:** about 12 hours per session at most, a disconnect after about 90 minutes idle, a daily GPU quota that changes, and a limit on sessions open at once. Everything in `/content` is lost when the session ends, so download `takes.zip` straight away. The first run downloads 10 to 20 GB of weights.
 - **Good for:** many takes, or full-length (3 minute) songs that would take hours on the GTX 1650.
 
@@ -275,16 +275,6 @@ A **backend** is the place where ACE-Step actually runs.
 
 ### Comparison
 
-| | local | hf_space | colab | manual import |
-|---|---|---|---|---|
-| cost | free | free (with limits) | free (with limits) | free |
-| model | 2B turbo | XL turbo (4B) | XL turbo (falls back to 2B) | whatever made the audio |
-| speed per 60 s take | 6–10 min (GTX 1650) | a few minutes, including the queue | about 70 s after setup | – |
-| daily limit | none | very small without a token | changes daily | none |
-| needs internet | only the first download | yes | yes | no |
-| hands-on work | none | none | upload/download by hand | prepare the zip |
-| reproducible (same seed) | yes | yes | yes | no |
-
 **Which to use:**
 
 | your situation | use |
@@ -294,3 +284,15 @@ A **backend** is the place where ACE-Step actually runs.
 | Want the best quality for one important song | `hf_space` (XL) or `colab` (XL) |
 | GPU busy (gaming, video editing) | `colab` or `hf_space` |
 | No internet | `local` |
+
+**How the four compare:**
+
+| | local | hf_space | colab | manual import |
+|---|---|---|---|---|
+| cost | free | free (with limits) | free (with limits) | free |
+| model | 2B turbo | XL turbo (4B) | XL turbo (falls back to 2B) | whatever made the audio |
+| speed per 60 s take | 1–5 min with the worker warm (GTX 1650) | a few minutes, including the queue | about 70 s after setup | – |
+| daily limit | none | very small without a token | changes daily | none |
+| needs internet | only the first download | yes | yes | no |
+| hands-on work | none | none | upload/download by hand | prepare the zip |
+| reproducible (same seed) | yes | yes | yes | no |

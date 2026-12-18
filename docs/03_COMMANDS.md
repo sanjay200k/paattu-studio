@@ -411,20 +411,23 @@ python -m paattu listen 115951 --take 2
 ```
 Each take opens in your music player. Rate it 1 (bad) to 5 (great); Enter skips.
   clarity = can you understand the words?   overall = would you send this to the customer?
+  The player may take the keyboard: click back in this terminal window before you type.
 
 1/2: take_01  "F:\AI automation\paattu-studio\Main_content\runs\20261218-115951_birthday-divya\takes\take_01.wav"
   clarity 1-5: 4
   overall 1-5: 3
+  saved: take_01 clarity 4, overall 3
 
 2/2: take_02  "F:\AI automation\paattu-studio\Main_content\runs\20261218-115951_birthday-divya\takes\take_02.wav"
   clarity 1-5: 2
   overall 1-5:
+  saved: take_02 clarity 2, overall -
 ...the ranked takes table again, now with a "you" column...
 
 Next: python -m paattu pick 115951 1
 ```
 
-No takes have been rated on this PC yet, so the docs show no real table with a `you` column.
+No takes have been rated on this PC yet, so the docs show no real table with a `you` column. If you press Enter for every answer (or the music player took your typing), paattu says `No ratings saved. Did the music player take the keyboard?` and asks `Rate again?`.
 
 At the `clarity 1-5:` and `overall 1-5:` prompts, type **only a number** from 1 to 5, or press Enter to skip. Anything else (for example a `python -m paattu ...` command pasted by mistake) is not run. paattu only says `type a number from 1 to 5, or press Enter to skip` and asks again. Press Enter to skip, or Ctrl+C to stop (ratings already given are kept). Then type your command at the normal `PS ...>` prompt.
 
@@ -944,6 +947,8 @@ Argument mapping lives in F:\...\data\acestep_space_map.yaml.
 
 ---
 
+<div class="keep">
+
 ## Running the tests
 
 This is not a paattu command, but you will use it:
@@ -953,6 +958,10 @@ python -m pytest
 ```
 
 Expected: `{{TEST_COUNT}}` (the count when this guide was built), or more after new tests. No GPU and no internet needed. See [07_CODE_GUIDE.md](07_CODE_GUIDE.md).
+
+To run only one test file, name it: `python -m pytest tests\test_ratings_make.py`. A failing test prints its name, the file and line, and what it expected. Copy that text when you ask for help; it says exactly what broke.
+
+</div>
 
 ## Option reference (generated from --help)
 

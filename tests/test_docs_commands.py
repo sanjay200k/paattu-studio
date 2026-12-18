@@ -156,3 +156,15 @@ def test_links_between_docs_work(builder):
             elif frag and frag not in slugs[file] and frag != "option-reference-generated-from---help":
                 bad.append(f"{name}: link to missing heading {target}")
     assert not bad, "\n".join(bad)
+
+
+def test_docs_name_the_current_version():
+    """A version number written next to the word "version" in the docs is the program's version."""
+    from paattu import __version__
+
+    wrong = []
+    for f in sorted((ROOT / "docs").glob("*.md")):
+        for m in re.finditer(r"[Vv]ersion\b[^\n]{0,40}?\b(\d+\.\d+\.\d+)\b", f.read_text(encoding="utf-8")):
+            if m.group(1) != __version__ and not m.group(1).startswith("1.5"):  # ACE-Step 1.5.x
+                wrong.append(f"{f.name}: {m.group(0)}")
+    assert not wrong, wrong

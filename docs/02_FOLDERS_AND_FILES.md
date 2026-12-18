@@ -37,7 +37,7 @@ Main_content\
 ├── .claude\, .mcp.json          Claude Code settings. Not part of paattu.
 │
 ├── paattu\                      THE PROGRAM (Python package)
-│   ├── __init__.py              package marker and version number (0.2.0)
+│   ├── __init__.py              package marker and version number (0.2.1)
 │   ├── __main__.py              lets you run `python -m paattu`; sets the console to UTF-8
 │   ├── cli.py                   the command-line app; doctor, presets, new-brief commands
 │   ├── cli_pipeline.py          lyrics, generate, score, listen, pick, make, resume, report, runs, local-test, space-info

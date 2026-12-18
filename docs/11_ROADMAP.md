@@ -36,7 +36,7 @@ The 12 known issues listed in v0.1 are fixed, each with a test:
 | 6 | `new-brief` crashed on bad answers. | It asks again until the answer is valid. |
 | 7 | `requirements-gpu.txt` comments were wrong. | Only `demucs` goes in `.venv`; torch and ACE-Step stay in `acestep-venv`. |
 | 8 | Settings missing from `.env.example`. | `WHISPER_DEVICE`, `PAATTU_DTYPE`, `ARTIST_NAME`, `PAATTU_DOWNLOADS` added with comments. |
-| 9 | Colab notebook fetched only `rebuild-v0.1`. | It tries `main`, then `rebuild-v0.1`, then its embedded copy (one constant: `GITHUB_BRANCHES`). |
+| 9 | Colab notebook fetched only `rebuild-v0.1`. | It fetches from `main`, then uses its embedded copy (one constant: `GITHUB_BRANCHES`). Since v0.2.1 the old `rebuild-v0.1` branch is no longer tried. |
 | 10 | Dead code in `Preset.structure_for`. | Removed. |
 | 11 | PASS/FAIL read from `report.md` text. | The verdict is stored in `run.json["verdict"]` (and per take in `scores.json`); `runs`, `report` and `pick` read it. |
 | 12 | Manual-mode message said "no LLM key found" wrongly. | It says "Manual lyrics mode (LYRICS_BACKEND=manual)" when keys exist. |
@@ -63,6 +63,7 @@ Made after the first real order (run 115951) went through the whole pipeline. Ea
   - A `response.txt` that holds the prompt itself or terminal text (`You are a Tamil lyricist`, `RULES`, `PS F:\`) is refused, with what to paste instead.
 - **Subtitle timing fix:** lyric lines that whisper didn't match at the start of the song no longer appear during the instrumental intro (found in run 115951: verse line 1 was on screen at 0.35 s, now 9.9 s).
 - **Report fix:** the `bpm` line shows the tempo the takes were made at (`99 (clarity, from 110)`), not the preset's.
+- **Rating step says what it saved:** after each take, `saved: take_01 clarity 4, overall 3` or `take_01 skipped (nothing typed)`. If nothing was saved: a warning that the music player may have taken the keyboard, and `Rate again?` (tests in `tests\test_ratings_make.py`).
 
 ### Proved by the first real song (run 115951)
 
@@ -70,7 +71,7 @@ Run `20261218-115951_birthday-divya`, 18 Dec 2026, on your GTX 1650. You made th
 
 | what | result |
 |---|---|
-| **v0.2 `make` end to end on the real GPU** | `new-brief` → `make --takes 2 --clarity` → manual paste → approve → generate → score: all stages done, no errors (`run.json` stages `lyrics` 12:03 to `score` 12:17). Then `pick 115951 1` made `final.wav/.mp3`, the preview and both videos in 41 s. |
+| **v0.2 `make` end to end on the real GPU** | `new-brief` → `make --takes 2 --clarity` → manual paste → approve → generate → score: all stages done, no errors (`run.json` stages `lyrics` 12:03 to `score` 12:17). Your `make` stopped at the rating step (no rating was saved: the music player had the keyboard). Then `pick 115951 1`, run separately, made `final.wav/.mp3`, the preview and both videos in 41 s. |
 | **Warm-worker generation** | Proven: `job ... (server)`, `model acestep-v15-turbo already loaded: no load time`. 2 takes in **7.2 min**: 292 s (first take, worker had been idle) + 137 s. Before v0.2 (run 123731) the same 2 takes took 24.0 min. |
 | **`--clarity`** | Works as designed: 110 → 99 bpm, the caption ends with "clear diction, slow vocal delivery, vocals upfront", the report shows `bpm: 99 (clarity, from 110)`. Whether it **raises recall** is still not proven (see below). |
 | **Tamil-only lyrics** | Works: only Tamil pasted, QA passed with one warning (`tanglish: empty`), both takes sung in Tamil script, scored in Tamil mode, video shows Tamil only. |
@@ -97,7 +98,7 @@ Run `20261218-115951_birthday-divya`, 18 Dec 2026, on your GTX 1650. You made th
 
 These things are built and tested with automatic tests, but were **not** checked for real on your PC, or cannot be checked by paattu. Treat them as "should work", not "proven".
 
-- **`listen` on a real run.** Run 115951 has no ratings (`"rating": null`): the takes were judged by ear outside paattu. The rating flow and "rated takes rank first" are tested with fake input only.
+- **`listen` on a real run.** Not yet. In run 115951 (and in 123731) the music player took the keyboard, so the numbers went to the player and only Enter (= skip) reached paattu: `run.json` has no ratings. paattu now says what it saved after each take and asks `Rate again?` when nothing was saved. The rating step inside `make`/`resume` is tested with real typed input (`tests\test_ratings_make.py`), but not yet in your PyCharm terminal with a real player.
 - **That `--clarity` really raises recall.** 115951 (with `--clarity`, new short-song lyrics) got 62 %, and 123731 (without, older crowded lyrics) 59 %. The lyrics differ, so this proves nothing. Compare the same brief with and without `--clarity`.
 - **That lenient recall matches what a listener hears.** Not measured against human ratings yet. Your `listen` ratings will show it over time.
 - **The new opening-line subtitle timing on other songs.** Checked on 115951 only.

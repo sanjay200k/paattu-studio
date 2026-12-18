@@ -377,3 +377,5 @@ What it means:
 - Write a `tamil_name` in the brief (or accept the `new-brief` guess), so QA checks the exact spelling.
 
 **Before v0.2** (run `20261216-123731_birthday-priya`), the chatbot wrote two verses and two choruses for a 60-second song, in both scripts. QA warned "structure differs from preset" and "uneven syllables [5, 10]". The best take had 59 % strict recall. The short-song rules in the prompt now prevent that crowded structure.
+
+**What to keep from this example:** one verse of 4 lines, one chorus of 4 lines with the name at least twice, and a 2-line outro. Short lines with few words give the singer room to say every word clearly, and give whisper (and the customer) a better chance to hear them.

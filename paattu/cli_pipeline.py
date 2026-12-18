@@ -640,20 +640,36 @@ def do_listen(run: Run, top: int = 3, takes: list[int] | None = None) -> list[di
     order = [f"take_{n:02d}" for n in takes] if takes else [r["take"] for r in rows[:top]]
     ratings = dict(run.flag("ratings") or {})
     console.print("Each take opens in your music player. Rate it 1 (bad) to 5 (great); Enter skips.\n"
-                  "  clarity = can you understand the words?   overall = would you send this to the customer?")
-    for i, name in enumerate(order, 1):
-        wav = run.takes_dir / f"{name}.wav"
-        if not wav.exists():
-            console.print(f"[yellow]{name}.wav not found, skipped[/]")
-            continue
-        console.print(f"\n[bold]{i}/{len(order)}: {name}[/]  {escape(quote_path(wav))}", soft_wrap=True)
-        lis.play(wav)
-        clarity = lis.ask_rating("  clarity 1-5")
-        overall = lis.ask_rating("  overall 1-5")
-        if clarity is None and overall is None:
-            continue
-        ratings[name] = {"clarity": clarity, "overall": overall, "at": datetime.now().isoformat(timespec="seconds")}
-        run.set_flag("ratings", ratings)  # saved after each take, so Ctrl+C keeps what you rated
+                  "  clarity = can you understand the words?   overall = would you send this to the customer?\n"
+                  "  [bold]The player may take the keyboard: click back in this terminal window before you type.[/]")
+
+    def one_round() -> int:
+        saved = 0
+        for i, name in enumerate(order, 1):
+            wav = run.takes_dir / f"{name}.wav"
+            if not wav.exists():
+                console.print(f"[yellow]{name}.wav not found, skipped[/]")
+                continue
+            console.print(f"\n[bold]{i}/{len(order)}: {name}[/]  {escape(quote_path(wav))}", soft_wrap=True)
+            lis.play(wav)
+            clarity = lis.ask_rating("  clarity 1-5")
+            overall = lis.ask_rating("  overall 1-5")
+            if clarity is None and overall is None:
+                console.print(f"  {name} skipped (nothing typed)")
+                continue
+            ratings[name] = {"clarity": clarity, "overall": overall,
+                             "at": datetime.now().isoformat(timespec="seconds")}
+            run.set_flag("ratings", ratings)  # saved after each take, so Ctrl+C keeps what you rated
+            saved += 1
+            console.print(f"  [green]saved:[/] {name} clarity {clarity if clarity is not None else '-'}, "
+                          f"overall {overall if overall is not None else '-'}")
+        return saved
+
+    if not one_round() and order:
+        console.print("[yellow]No ratings saved. Did the music player take the keyboard? "
+                      "Click this terminal window first, then type the numbers.[/]")
+        if typer.confirm("Rate again?", default=True):
+            one_round()
     rows = ranked(run, rows)
     if run.final_dir.joinpath("final.wav").exists() and run.flag("picked"):
         from .audio import analyze  # noqa: PLC0415

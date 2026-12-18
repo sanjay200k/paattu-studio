@@ -89,3 +89,50 @@ def test_build_writes_non_empty_pdf_and_html(tmp_path):
     assert "Last updated" in first
     # the cheat sheet is exactly one page: page 2, and the contents start on page 3
     assert "Cheat sheet" in reader.pages[1].extract_text() and "Contents" in reader.pages[2].extract_text()
+
+
+def test_split_words_finds_names_broken_mid_word():
+    b = load_builder()
+    toks = {"preset", "recipient_name", "--clarity", "lyric_timing.json"}
+    pages = ["| prese\nt\n| x", "recipient_\nname is fine", "make --takes 2 --\nclarity", "lyric_timing.\njson"]
+    assert b.split_words(pages, toks) == [(1, "prese/t"), (3, "--/clarity"), (4, "lyric_timing./json")]
+    assert b.split_words(["the preset\nis set"], toks) == []
+
+
+def test_tables_wrap_code_only_at_safe_points():
+    b = load_builder()
+    out = b.code_breaks("<td><code>recipient_name --takes llama-3 run.json</code></td>")
+    assert '<span class="nw">recipient_</span><wbr><span class="nw">name</span>' in out
+    assert '<span class="nw">--takes</span>' in out and '<span class="nw">run.json</span>' in out
+    assert '<span class="nw">llama-</span><wbr><span class="nw">3</span>' in out
+
+
+def test_tables_get_row_ids_and_are_kept_together():
+    b = load_builder()
+
+    def table(n):
+        return ('<div class="tbl"><table><thead><tr><th>a</th></tr></thead><tbody>'
+                + "".join(f"<tr><td>{i}</td></tr>" for i in range(n)) + "</tbody></table></div>")
+    short = b.group_tables(table(12), "d04")
+    assert '<div class="tbl keep">' in short and 'id="d04-t1r12"' in short
+    long = b.group_tables(table(20), "d04")
+    assert long.count('<tbody class="keep">') == 2 and '<div class="tbl">' in long
+    assert set(b.table_rows(long)) == {"d04-t1"} and len(b.table_rows(long)["d04-t1"]) == 20
+
+
+def test_table_split_check():
+    b = load_builder()
+    ids = [f"d04-t1r{k}" for k in range(1, 6)]
+    assert b.table_split_problems({i: 59 for i in ids}, {"d04-t1": ids}) == []
+    split = {i: (58 if k < 3 else 59) for k, i in enumerate(ids)}
+    assert b.table_split_problems(split, {"d04-t1": ids})  # 5 rows: never on two pages
+    many = [f"d03-t2r{k}" for k in range(1, 21)]
+    ok = {i: (10 if k < 12 else 11) for k, i in enumerate(many)}
+    bad = {i: (10 if k < 18 else 11) for k, i in enumerate(many)}  # 2 rows alone on page 11
+    assert b.table_split_problems(ok, {"t": many}) == [] and b.table_split_problems(bad, {"t": many})
+
+
+def test_near_empty_pages_name_their_heading():
+    b = load_builder()
+    assert b.near_empty_pages(["cover", "x" * 500, "short page"]) == [(1, 5), (3, 9)]
+    assert b.page_heading(3, [(1, "Start"), (2, "Comparison"), (9, "Later")]) == "Comparison"

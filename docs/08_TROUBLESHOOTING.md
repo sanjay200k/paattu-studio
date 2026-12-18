@@ -16,7 +16,7 @@ Half of all problems show up there as `MISSING`.
 
 ## Mistakes from the first real order
 
-These five happened during the first real v0.2 song (run 115951, 18 Dec 2026). None of them breaks anything. Each has a quick fix, and v0.2.1 guards against most of them. The short version is the [golden rules](00_START_HERE.md#golden-rules).
+These six happened during the first real v0.2 song (run 115951, 18 Dec 2026). None of them breaks anything. Each has a quick fix, and v0.2.1 guards against most of them. The short version is the [golden rules](00_START_HERE.md#golden-rules).
 
 ### Pasted YAML or lyrics into PowerShell
 
@@ -91,6 +91,14 @@ More on this: ["No module named paattu"](#no-module-named-paattu).
 **Cause:** the Windows PowerShell app knows nothing about the project. PyCharm's **Terminal** tab starts in the project folder, and PyCharm usually turns on the project's `.venv` there for you.
 
 **Fix:** close the separate window and use PyCharm: **View > Tool Windows > Terminal** (Alt+F12). Check that the prompt starts with `(.venv)` and ends with `Main_content>`. If `(.venv)` is missing, run `.venv\Scripts\Activate.ps1` once. Type `chcp 65001` for Tamil. Paths that paattu prints can be Ctrl+clicked to open.
+
+### Ratings not saved: the music player took the keyboard
+
+**Symptom:** you typed your ratings, but the "you" column stays `-`, `run.json` has no `ratings`, and `pick` says `No ratings yet`.
+
+**Cause:** each take opens in your music player, and the player window comes to the front. The numbers you type go to the player. The terminal only gets Enter, and Enter means "skip".
+
+**Fix:** after the player opens, **click back in the terminal window**, then type the number. After each take paattu now says `saved: take_01 clarity 4, overall 3` or `take_01 skipped (nothing typed)`. If nothing was saved it asks `Rate again?`: press Enter for yes. To rate an old run: `python -m paattu listen 115951`.
 
 ---
 

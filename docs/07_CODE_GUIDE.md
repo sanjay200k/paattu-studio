@@ -17,7 +17,7 @@ This page is for reading and changing the code. All program code is in `paattu\`
 ```mermaid
 flowchart LR
     main[__main__.py] --> cli[cli.py<br/>doctor, presets, new-brief]
-    cli --> clip[cli_pipeline.py<br/>lyrics, generate, score,<br/>listen, pick, deliver, make,<br/>resume, report, runs,<br/>local-test, space-info]
+    cli --> clip[cli_pipeline.py<br/>lyrics, generate, score,<br/>listen, pick, deliver, make,<br/>resume, report, runs,<br/>local-test,<br/>space-info]
     cli --> clis[cli_speed.py<br/>server, batch]
     clip --> lyr[lyrics.py<br/>lyrics_qa.py]
     clip --> gen[generate.py]
@@ -472,4 +472,4 @@ python scripts\build_colab_notebook.py
 python -m pytest tests\test_colab.py
 ```
 
-The notebook embeds a copy of the script, and a test fails if they differ. The notebook first downloads the script from GitHub, trying the branches in `GITHUB_BRANCHES` in `scripts\build_colab_notebook.py` in order: `main` first, then the old `rebuild-v0.1` branch. It uses its embedded copy if neither works. So **push** your change (to `main`) before using Colab.
+The notebook embeds a copy of the script, and a test fails if they differ. The notebook first downloads the script from GitHub, from the branches in `GITHUB_BRANCHES` in `scripts\build_colab_notebook.py` (only `main` now). It uses its embedded copy if that fails. The old `rebuild-v0.1` branch still exists on GitHub but is no longer used: its `colab_generate.py` is the same as main's, so it can be deleted. So **push** your change (to `main`) before using Colab.
