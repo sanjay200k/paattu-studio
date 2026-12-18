@@ -1,9 +1,13 @@
 # paattu-studio docs
 
-Start with [00_START_HERE.md](00_START_HERE.md). The files `00` to `11` are the source of the documentation.
+Start with [00_START_HERE.md](00_START_HERE.md). The files `00` to `11` and `cheat_sheet.md` are the source of the documentation.
 
-**The complete guide in one file:** [paattu-studio-guide.pdf](paattu-studio-guide.pdf) has every doc from 00 to 11 in order, a cover page, a clickable table of contents with page numbers, the diagrams, and Appendix A with the `--help` of every command. [paattu-studio-guide.html](paattu-studio-guide.html) is the same guide as one web page. Don't edit these two files by hand. After you change a Markdown file, rebuild them from the project folder (about 15 seconds, needs Microsoft Edge or Chrome):
+**The complete guide in one file:** [paattu-studio-guide.pdf](paattu-studio-guide.pdf) has a cover (with the date and git commit it was built from), a one-page cheat sheet, a clickable table of contents with page numbers, every doc from 00 to 11 in order, the diagrams, Appendix A with the `--help` of every command, and an index of key terms. [paattu-studio-guide.html](paattu-studio-guide.html) is the same guide as one web page, with a sidebar and a search box. It works offline.
+
+Don't edit these two files by hand. After you change a Markdown file, rebuild them from the project folder (needs Microsoft Edge or Chrome):
 
 ```powershell
 python scripts\build_docs_pdf.py
 ```
+
+The build first runs `python -m pytest` (a few minutes) and puts the real test count into the guide. It stops if a test fails, a link is broken, a diagram would print too small, or something looks like an API key. Add `--no-tests` for a quick draft.

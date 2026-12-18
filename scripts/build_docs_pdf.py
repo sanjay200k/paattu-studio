@@ -5,14 +5,18 @@
     python scripts\\build_docs_pdf.py --edge "C:\\...\\chrome.exe"   # another Chromium browser
 
 How it works (free tools only):
-1. docs/00..11 Markdown -> HTML with markdown-it-py (tables, fenced code with Pygments colours).
+1. docs/00..11 Markdown (+ docs/cheat_sheet.md, the page after the cover) -> HTML with markdown-it-py.
    Links between the docs become links inside the one file. The generated option reference at the
    end of docs/03 moves to Appendix A, which holds the real `--help` of every command.
+   {{TEST_COUNT}} becomes the real result of `python -m pytest` (run by this script).
 2. Mermaid diagrams are drawn to SVG by mermaid.js (scripts/vendor/mermaid.min.js, MIT) inside a
    headless Microsoft Edge (or Chrome), controlled over the DevTools protocol.
 3. Edge prints the HTML to an A4 PDF. The table of contents gets its page numbers from a first
    print (from the PDF's link targets), then the PDF is printed again.
 4. pypdf adds the running header / footer (guide title, chapter, page X of Y) and PDF bookmarks.
+   An index (key terms -> pages) is made from the PDF's own text.
+5. Checks (the build fails on an error): links, secrets (gsk_, hf_, sk- keys), diagram font size,
+   pages with almost no text, headings left alone at the bottom of a page.
 
 Needs: Edge or Chrome, and `pip install websocket-client pypdf` (in requirements.txt).
 Tamil uses Noto Sans Tamil from assets/fonts/ (downloaded once if missing), embedded in both files.
@@ -32,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,9 +50,20 @@ MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@13.0.0/dist/mermaid.min.js"
 OUT_NAME = "paattu-studio-guide"
 TITLE = "paattu-studio - Complete Guide"
 DESCRIPTION = "Make custom Tamil songs on your own PC: brief, lyrics, music, finished song, preview and videos."
+CHEAT_SHEET = DOCS / "cheat_sheet.md"
+GLOSSARY = DOCS / "09_GLOSSARY.md"
 HELP_WIDTH = "88"  # columns of the --help boxes in the appendix (fits A4 at 8.5 pt)
 OPTION_REF_HEADING = "## Option reference (generated from --help)"
 APPENDIX_ID = "appendix-help"
+INDEX_ID = "index"
+PLACEHOLDERS: dict[str, str] = {}  # {{NAME}} in the Markdown -> value (filled by build())
+SECRET_PATTERNS = [r"gsk_[A-Za-z0-9]{10,}", r"\bhf_[A-Za-z0-9]{10,}", r"\bsk-[A-Za-z0-9_\-]{10,}"]
+CONTENT_WIDTH_PX = 665   # A4 minus 2 x 17 mm margins, in CSS px (96 per inch)
+DIAGRAM_MAX_H_PX = 870   # the tallest a diagram may be on one page (230 mm)
+MERMAID_FONT_PX = 16
+MAX_DIAGRAM_SCALE = 0.85  # 16 px labels -> at most about 10 pt on paper, so diagrams don't fill pages
+MIN_DIAGRAM_PT = 9.0
+SHORT_CODE_LINES = 15
 
 BROWSER_CANDIDATES = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -113,7 +129,8 @@ def _highlight(code: str, lang: str, _attrs) -> str:
     except ClassNotFound:
         lexer = None
     body = highlight(code, lexer, HtmlFormatter(nowrap=True)) if lexer else html.escape(code)
-    return f'<pre class="code hl"><code>{body.rstrip()}</code></pre>'
+    short = " short" if code.rstrip("\n").count("\n") + 1 < SHORT_CODE_LINES else ""
+    return f'<pre class="code hl{short}"><code>{body.rstrip()}</code></pre>'
 
 
 def _markdown():
@@ -150,13 +167,38 @@ def rewrite_href(href: str, prefix: str, ids: set[str] | None = None) -> str:
     return f"#{target}-{frag}" if frag else f"#{target}"
 
 
+def fill_placeholders(text: str) -> str:
+    """{{NAME}} -> PLACEHOLDERS[NAME]; a placeholder with no value is an error."""
+    def put(m):
+        if m.group(1) not in PLACEHOLDERS:
+            raise SystemExit(f"no value for the placeholder {{{{{m.group(1)}}}}}")
+        return PLACEHOLDERS[m.group(1)]
+    return re.sub(r"\{\{([A-Z_]+)\}\}", put, text)
+
+
+def keep_with_next(body: str) -> str:
+    """Wrap a heading and the small block after it in <div class="keep">, which is never split, so a
+    heading is never left alone at the bottom of a page."""
+    small = (r'<p>.*?</p>|<pre class="[^"]*short[^"]*">.*?</pre>|<pre class="mermaid-src">.*?</pre>'
+             r'|<blockquote>.*?</blockquote>|<div class="tbl"><table>.*?</table></div>|<ul>.*?</ul>|<ol[^>]*>.*?</ol>')
+
+    def wrap(m):
+        block = m.group(3)
+        if block.startswith('<div class="tbl">') and block.count("<tr>") > 8:
+            return m.group(0)  # a long table may run over pages; its header row repeats
+        if block.startswith(("<ul>", "<ol")) and (block.count("<li") > 8 or re.search(r"<[uo]l", block[3:])):
+            return m.group(0)
+        return f'<div class="keep">{m.group(1)}\n{block}</div>'
+
+    return re.sub(rf'(<h([2-4])[^>]*>.*?</h\2>)\s*({small})', wrap, body, flags=re.S)
+
+
 def convert(path: Path) -> Chapter:
     ch = Chapter(path, prefix_of(path.name))
-    text = path.read_text(encoding="utf-8")
+    text = fill_placeholders(path.read_text(encoding="utf-8"))
     if path.name.startswith("03_") and OPTION_REF_HEADING in text:
-        text = text.split(OPTION_REF_HEADING)[0].rstrip() + (
-            "\n\n## Option reference\n\nThe exact `--help` output of every command is in "
-            f"[Appendix A](#option-reference-generated-from---help) at the end of this guide.\n")
+        # the generated part becomes Appendix A; links to it already point there
+        text = text.split(OPTION_REF_HEADING)[0].rstrip() + "\n"
     md = _markdown()
     tokens = md.parse(text)
     seen: dict[str, int] = {}
@@ -188,7 +230,7 @@ def convert(path: Path) -> Chapter:
     body = re.sub(r"<li>\[x\] ", '<li class="task">&#9745; ', body, flags=re.I)
     body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
     body = body.replace("<table>", '<div class="tbl"><table>').replace("</table>", "</table></div>")
-    ch.html = body
+    ch.html = keep_with_next(body)
     return ch
 
 
@@ -239,12 +281,14 @@ CSS = r"""
 html { font-family: "TamilNoto", "Segoe UI", "Helvetica Neue", Arial, sans-serif; font-size: 11pt;
        line-height: 1.45; color: var(--ink); }
 body { margin: 0; }
-h1, h2, h3, h4 { line-height: 1.25; break-after: avoid; page-break-after: avoid; }
+h1, h2, h3, h4 { line-height: 1.25; break-after: avoid; page-break-after: avoid; break-inside: avoid; }
 h1 { font-size: 21pt; margin: 0 0 12pt; padding-bottom: 6pt; border-bottom: 2px solid var(--accent); color: var(--accent); }
 h2 { font-size: 15pt; margin: 18pt 0 6pt; padding-bottom: 2pt; border-bottom: 1px solid var(--line); }
 h3 { font-size: 12.5pt; margin: 14pt 0 4pt; }
 h4 { font-size: 11pt; margin: 12pt 0 4pt; }
 h2 code, h3 code { font-size: 0.9em; }
+.keep { break-inside: avoid; page-break-inside: avoid; }
+.keep > :last-child { margin-bottom: 0; }
 p, li { orphans: 3; widows: 3; }
 a { color: var(--accent); text-decoration: none; }
 a.ext { text-decoration: underline; text-decoration-color: #9fbbe0; overflow-wrap: anywhere; }
@@ -253,27 +297,23 @@ code { font-family: "TamilNoto", Consolas, "Cascadia Mono", "Courier New", monos
 pre { font-family: "TamilNoto", Consolas, "Cascadia Mono", "Courier New", monospace; font-size: 8.6pt;
       line-height: 1.35; background: var(--code); border: 1px solid #e1e5ea; border-radius: 4px;
       padding: 6pt 8pt; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+pre.short { break-inside: avoid; page-break-inside: avoid; }
 pre code { background: none; padding: 0; font-size: inherit; }
 pre.help { font-size: 8.4pt; line-height: 1.25; }
-blockquote { margin: 8pt 0; padding: 4pt 10pt; border-left: 3px solid var(--accent); background: #f3f7fc; color: #24303d; }
+blockquote { margin: 8pt 0; padding: 4pt 10pt; border-left: 3px solid var(--accent); background: #f3f7fc; color: #24303d;
+             break-inside: avoid; }
 .tbl { width: 100%; }
-table { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; font-size: 9.6pt; line-height: 1.35; }
+table { width: 100%; border-collapse: collapse; margin: 6pt 0 10pt; font-size: 9.6pt; line-height: 1.35; table-layout: auto; }
 thead { display: table-header-group; }
 th, td { border: 1px solid var(--line); padding: 3pt 5pt; vertical-align: top; text-align: left;
          overflow-wrap: break-word; word-break: normal; hyphens: manual; }
 th { background: #eef2f6; }
 tr { break-inside: avoid; page-break-inside: avoid; }
-td code, th code { font-size: 8.8pt; overflow-wrap: break-word; }
+td code, th code { font-size: 8.8pt; overflow-wrap: anywhere; }
 li.task { list-style: none; margin-left: -1.2em; }
 hr { border: none; border-top: 1px solid var(--line); margin: 14pt 0; }
-.diagram { text-align: center; margin: 8pt 0 12pt; break-inside: avoid; page-break-inside: avoid; }
-.diagram svg { max-width: 100% !important; max-height: 225mm; height: auto; }
-/* a wide diagram gets its own landscape page, so its labels stay readable */
-@page wide { size: A4 landscape; margin: 22mm 17mm 20mm 17mm; }
-.diagram.wide { page: wide; break-before: page; break-after: page; margin: 0; }
-.diagram.wide svg { max-height: 160mm; width: 100%; }
-.diagram .cap { font-weight: 700; margin: 0 0 6pt; text-align: left; }
-@media screen { .diagram.wide svg { max-height: none; } .print-only { display: none; } }
+.diagram { margin: 8pt 0 12pt; break-inside: avoid; page-break-inside: avoid; text-align: center; }
+.diagram svg { width: 100%; height: auto; max-height: 230mm; }
 pre.mermaid-src { color: #a00; }
 section.chapter { break-before: page; page-break-before: always; }
 /* cover */
@@ -284,23 +324,58 @@ section.chapter { break-before: page; page-break-before: always; }
 .cover .meta { font-size: 11.5pt; border-top: 2px solid var(--accent); padding-top: 10pt; }
 .cover .meta div { margin: 3pt 0; }
 .cover .small { margin-top: 40pt; font-size: 9pt; color: var(--muted); }
+/* cheat sheet: one page */
+.cheat { font-size: 9.6pt; line-height: 1.32; }
+.cheat h1 { font-size: 18pt; margin-bottom: 6pt; }
+.cheat h2 { font-size: 12.5pt; margin: 10pt 0 4pt; }
+.cheat p { margin: 3pt 0; }
+.cheat pre { font-size: 8.1pt; line-height: 1.3; padding: 5pt 6pt; }
+.cheat table { font-size: 9pt; margin: 3pt 0 4pt; }
+.cheat td, .cheat th { padding: 2pt 4pt; }
 /* table of contents */
 .toc h1 { margin-bottom: 8pt; }
 .toc ol { list-style: none; margin: 0; padding: 0; }
-.toc li { margin: 0; }
+.toc li { margin: 0; break-inside: avoid; }
 .toc a { display: flex; align-items: baseline; color: var(--ink); }
 .toc .t { flex: 0 1 auto; }
 .toc .dots { flex: 1 1 auto; border-bottom: 1px dotted #9aa4ae; margin: 0 4pt; transform: translateY(-3pt); min-width: 12pt; }
 .toc .pn { flex: 0 0 auto; min-width: 18pt; text-align: right; font-variant-numeric: tabular-nums; }
-.toc li.l1 { margin-top: 6pt; font-weight: 700; font-size: 11pt; }
-.toc li.l2 { padding-left: 16pt; font-size: 9.6pt; line-height: 1.38; }
+.toc li.l1 { margin-top: 4pt; font-weight: 700; font-size: 10.6pt; break-after: avoid; }
+.toc li.l2 { padding-left: 16pt; font-size: 9.4pt; line-height: 1.3; }
+/* index */
+.idx { columns: 2; column-gap: 10mm; font-size: 9.4pt; line-height: 1.4; }
+.idx .letter { font-weight: 700; color: var(--accent); margin: 6pt 0 2pt; break-after: avoid; }
+.idx div.e { break-inside: avoid; padding-left: 10pt; text-indent: -10pt; }
+.idx .pg { color: var(--muted); font-variant-numeric: tabular-nums; }
+nav#side { display: none; }
 @media screen {
-  body { max-width: 980px; margin: 0 auto; padding: 0 24px 80px; background: #fff; }
+  body { margin: 0; padding: 0 0 80px 310px; background: #fff; }
+  main { max-width: 900px; margin: 0 auto; padding: 0 28px; }
   section.chapter { border-top: 3px solid var(--line); margin-top: 48px; padding-top: 16px; }
   .cover { height: auto; padding: 60px 0 30px; }
   .toc .pn, .toc .dots { display: none; }
   .toc a:hover .t { text-decoration: underline; }
+  .idx .pg { display: none; }
+  .diagram svg { max-height: none; }
+  nav#side { display: block; position: fixed; top: 0; left: 0; bottom: 0; width: 290px; overflow-y: auto;
+             background: #f6f8fa; border-right: 1px solid var(--line); padding: 12px 12px 40px; box-sizing: border-box;
+             font-size: 10pt; line-height: 1.35; }
+  nav#side .ttl { font-weight: 700; color: var(--accent); margin: 2px 0 8px; }
+  nav#side input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; border: 1px solid #b8c2cc; border-radius: 4px; }
+  nav#side .hint { color: var(--muted); font-size: 8.8pt; margin: 4px 0 8px; }
+  nav#side ol { list-style: none; margin: 0; padding: 0; }
+  nav#side li a { display: block; padding: 2px 4px; color: var(--ink); border-radius: 3px; }
+  nav#side li a:hover, nav#side li a.on { background: #e3ebf5; }
+  nav#side li.l1 { font-weight: 700; margin-top: 6px; }
+  nav#side li.l2 { padding-left: 12px; font-size: 9.4pt; }
+  nav#side li.l2.hide { display: none; }
+  #results .r { display: block; padding: 5px 4px; border-bottom: 1px solid #e3e7eb; color: var(--ink); cursor: pointer; }
+  #results .r b { color: var(--accent); font-weight: 600; display: block; }
+  #results .r span { font-size: 9pt; color: #39424c; }
+  #results mark, .flash { background: #fff1a8; }
+  @media (max-width: 860px) { body { padding-left: 0; } nav#side { position: static; width: auto; max-height: 45vh; } }
 }
+@media print { nav#side { display: none !important; } }
 """
 
 
@@ -319,44 +394,186 @@ def toc_html(entries: list[tuple[int, str, str]], pages: dict[str, int] | None) 
     return '<section class="chapter toc" id="toc"><h1>Contents</h1><ol>' + "\n".join(rows) + "</ol></section>"
 
 
-def cover_html(version: str, today: str) -> str:
+def git_info() -> tuple[str, bool]:
+    """(short commit hash, True if the docs or this script have changes that are not committed yet)."""
+    try:
+        head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
+                              text=True, timeout=30, check=True).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--", "docs", "scripts/build_docs_pdf.py",
+                                ":(exclude)docs/paattu-studio-guide.*"],
+                               cwd=ROOT, capture_output=True, text=True, timeout=30).stdout.strip()
+        return head or "unknown", bool(dirty)
+    except Exception:  # noqa: BLE001  (no git, or not a git folder)
+        return "unknown", False
+
+
+def cover_html(version: str, today: str, commit: str = "unknown", dirty: bool = False) -> str:
+    built = f"<code>{html.escape(commit)}</code>" + (" plus changes not committed yet" if dirty else "")
     return f"""<section class="cover" id="cover">
 <p class="t1">{html.escape(TITLE)}</p>
 <p class="t2">{html.escape(DESCRIPTION)}</p>
 <p class="ta">பாட்டு (paattu) = song</p>
 <div class="meta">
 <div><b>Version:</b> v{version}</div>
-<div><b>Date:</b> {today}</div>
-<div><b>Contents:</b> docs 00 to 11, and Appendix A (--help of every command)</div>
+<div><b>Last updated:</b> {today}</div>
+<div><b>Git commit:</b> {built}</div>
+<div><b>Contents:</b> cheat sheet, docs 00 to 11, Appendix A (--help of every command), index</div>
 </div>
 <p class="small">Built from the Markdown files in <code>docs\\</code> by <code>python scripts\\build_docs_pdf.py</code>.
 The Markdown files are the source: edit them, then build this guide again.</p>
 </section>"""
 
 
+# --------------------------------------------------------------------------- index
+def index_terms() -> list[str]:
+    """Key terms: every term in the glossary, plus every command name."""
+    terms: list[str] = []
+    for m in re.finditer(r"^\| \*\*(.+?)\*\* \|", GLOSSARY.read_text(encoding="utf-8"), flags=re.M):
+        term = re.sub(r"\s*\(.*?\)\s*", " ", m.group(1)).strip()  # "bfloat16 (bf16)" -> "bfloat16"
+        if len(term) >= 2:
+            terms.append(term)
+    try:
+        import importlib.util  # noqa: PLC0415
+
+        spec = importlib.util.spec_from_file_location("gen_command_docs", ROOT / "scripts" / "gen_command_docs.py")
+        gen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gen)
+        terms += sorted({a[0] for a in gen.command_names()} | {" ".join(a) for a in gen.command_names()})
+    except Exception as e:  # noqa: BLE001
+        print(f"note: command names not in the index ({e})")
+    seen, out = set(), []
+    for t in terms:
+        if t.lower() not in seen:
+            seen.add(t.lower())
+            out.append(t)
+    return sorted(out, key=lambda s: s.lower().lstrip("-."))
+
+
+def find_terms(page_text: list[str], terms: list[str], first: int, last: int, most: int = 8) -> dict[str, list[int]]:
+    """term -> the pages (1-based, first..last) whose text has it as a whole word."""
+    norm = [re.sub(r"\s+", " ", t).lower() for t in page_text]
+    out: dict[str, list[int]] = {}
+    for term in terms:
+        pat = re.compile(r"(?<![\w-])" + re.escape(term.lower()) + r"(?![\w-])")
+        hits = [i + 1 for i in range(first - 1, min(last, len(norm))) if pat.search(norm[i])]
+        if hits:
+            out[term] = hits[:most]
+    return out
+
+
+def index_html(found: dict[str, list[int]] | None) -> str:
+    parts = [f'<section class="chapter" id="sec-index"><h1 id="{INDEX_ID}">Index</h1>',
+             "<p>Key terms and the PDF pages where they are used (at most 8 pages each). The glossary "
+             '(<a href="#d09">09</a>) explains every term. In the browser, click a term to search for it.</p>',
+             '<div class="idx">']
+    letter = ""
+    for term, pages in sorted((found or {}).items(), key=lambda kv: kv[0].lower().lstrip("-.")):
+        first = term.lstrip("-.")[:1].upper()
+        if first != letter:
+            letter = first
+            parts.append(f'<div class="letter">{html.escape(letter)}</div>')
+        q = urllib.parse.quote(term)
+        parts.append(f'<div class="e"><a href="#search={q}">{html.escape(term)}</a> '
+                     f'<span class="pg">{", ".join(map(str, pages))}</span></div>')
+    parts.append("</div></section>")
+    return "\n".join(parts)
+
+
+# --------------------------------------------------------------------------- browser sidebar + search
+SIDEBAR_JS = r"""
+(function () {
+  const q = document.getElementById('q'), res = document.getElementById('results'), toc = document.getElementById('sidetoc');
+  const items = [];
+  let head = null;
+  document.querySelectorAll('main h1, main h2, main h3, main h4, main p, main li, main td, main pre').forEach(el => {
+    if (/^H[1-4]$/.test(el.tagName)) head = el;
+    if (el.closest('.toc') || el.closest('.idx') || el.querySelector('p, li, td, pre')) return;  // no doubles
+    items.push({el: el, head: head, text: el.textContent.replace(/\s+/g, ' ')});
+  });
+  function esc(s) { return s.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c])); }
+  function run() {
+    const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) { res.innerHTML = ''; toc.style.display = ''; return; }
+    toc.style.display = 'none';
+    const hits = items.filter(it => { const t = it.text.toLowerCase(); return words.every(w => t.includes(w)); });
+    const shown = hits.slice(0, 60);
+    res.innerHTML = '<div class="hint">' + hits.length + ' found' + (hits.length > 60 ? ' (first 60 shown)' : '') + '</div>';
+    shown.forEach(it => {
+      const t = it.text, i = Math.max(0, t.toLowerCase().indexOf(words[0]) - 50);
+      let snip = esc((i ? '...' : '') + t.substr(i, 160) + (t.length > i + 160 ? '...' : ''));
+      words.forEach(w => { if (w.length > 1) snip = snip.replace(new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'), '<mark>$1</mark>'); });
+      const a = document.createElement('a');
+      a.className = 'r';
+      a.innerHTML = '<b>' + esc(it.head ? it.head.textContent : '') + '</b><span>' + snip + '</span>';
+      a.onclick = () => { it.el.scrollIntoView({block: 'center'}); it.el.classList.add('flash');
+                          setTimeout(() => it.el.classList.remove('flash'), 1800); };
+      res.appendChild(a);
+    });
+  }
+  q.addEventListener('input', run);
+  function fromHash() {
+    const m = location.hash.match(/^#search=(.*)$/);
+    if (m) { q.value = decodeURIComponent(m[1]); run(); q.focus(); }
+  }
+  window.addEventListener('hashchange', fromHash);
+  fromHash();
+  document.addEventListener('keydown', e => { if (e.key === '/' && document.activeElement !== q) { e.preventDefault(); q.focus(); } });
+})();
+"""
+
+
+def sidebar_html(entries: list[tuple[int, str, str]]) -> str:
+    rows = [f'<li class="l{lvl}"><a href="#{hid}">{html.escape(txt)}</a></li>' for lvl, hid, txt in entries]
+    return ('<nav id="side"><div class="ttl">paattu-studio guide</div>'
+            '<input id="q" type="search" placeholder="Search the guide..." aria-label="Search the guide">'
+            '<div class="hint">Type words to search. Press / to jump here.</div>'
+            '<div id="results"></div><ol id="sidetoc">' + "".join(rows) + "</ol></nav>")
+
+
+# --------------------------------------------------------------------------- assemble
+def diagram_scale(svg: str) -> tuple[float, float, float]:
+    """(viewBox width, height, scale on the printed page) of a Mermaid SVG."""
+    box = re.search(r'viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"', svg)
+    w, h = (float(box.group(1)), float(box.group(2))) if box else (CONTENT_WIDTH_PX, DIAGRAM_MAX_H_PX)
+    return w, h, min(MAX_DIAGRAM_SCALE, CONTENT_WIDTH_PX / w, DIAGRAM_MAX_H_PX / h)
+
+
+def diagram_pt(svg: str) -> float:
+    """The smallest diagram text size on paper, in points (Mermaid draws labels at MERMAID_FONT_PX)."""
+    return MERMAID_FONT_PX * diagram_scale(svg)[2] * 0.75
+
+
 def assemble(chapters: list[Chapter], appendix: str, toc_entries, pages, svgs: list[str], version: str,
-             today: str, fonts: str) -> str:
-    it = iter(svgs)
+             today: str, fonts: str, cheat: Chapter | None = None, index: str = "", commit: str = "unknown",
+             dirty: bool = False, screen: bool = False) -> str:
+    it = iter(enumerate(svgs, 1))
 
     def put_svg(_m):
-        svg = next(it)
-        box = re.search(r'viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"', svg)
-        wide = box and float(box.group(1)) > 1.6 * float(box.group(2))
-        if not wide:
-            return f'<div class="diagram">{svg}</div>'
-        heads = re.findall(r"<h[2-4][^>]*>(.*?)</h[2-4]>", _m.string[:_m.start()], flags=re.S)
-        cap = re.sub(r"<[^>]+>", "", heads[-1]) if heads else "Diagram"
-        return (f'<p class="print-only">The diagram is on the next page (a wide landscape page).</p>'
-                f'<div class="diagram wide"><p class="cap">{cap}</p>{svg}</div>')
+        i, svg = next(it)
+        w, _h, scale = diagram_scale(svg)
+        return f'<div class="diagram" id="diagram-{i}" style="max-width:{w * scale:.0f}px;margin-left:auto;margin-right:auto">{svg}</div>'
 
-    body = [cover_html(version, today), toc_html(toc_entries, pages)]
+    body = [cover_html(version, today, commit, dirty)]
+    if cheat is not None:
+        body.append(f'<section class="chapter cheat" id="sec-{cheat.prefix}">{cheat.html}</section>')
+    body.append(toc_html(toc_entries, pages))
+    if not screen:  # invisible links, so the PDF records where every diagram and heading is (for the checks)
+        targets = [f"diagram-{i}" for i in range(1, len(svgs) + 1)]
+        targets += [hid for ch in chapters for lvl, hid, _ in ch.headings if lvl >= 3]
+        body.append('<p style="height:0;margin:0;overflow:hidden">'
+                    + "".join(f'<a href="#{t}">.</a>' for t in targets) + "</p>")
     for ch in chapters:
         h = re.sub(r'<pre class="mermaid-src">.*?</pre>', put_svg, ch.html, flags=re.S) if svgs else ch.html
         body.append(f'<section class="chapter" id="sec-{ch.prefix}">{h}</section>')
     body.append(f'<section class="chapter">{appendix}</section>')
+    if index:
+        body.append(index)
+    side = sidebar_html(toc_entries) if screen else ""
+    script = f"<script>{SIDEBAR_JS}</script>" if screen else ""
     return (f'<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n<title>{html.escape(TITLE)}</title>\n'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-            f"<style>\n{fonts}\n{CSS}\n{pygments_css()}\n</style></head>\n<body>\n" + "\n".join(body) + "\n</body></html>\n")
+            f"<style>\n{fonts}\n{CSS}\n{pygments_css()}\n</style></head>\n<body>\n{side}\n<main>\n"
+            + "\n".join(body) + f"\n</main>\n{script}\n</body></html>\n")
 
 
 # --------------------------------------------------------------------------- headless browser (DevTools protocol)
@@ -460,14 +677,15 @@ def render_mermaid(br: Browser, sources: list[str], fonts: str) -> list[str]:
     js = """(async (codes) => {
       mermaid.initialize({startOnLoad: false, theme: 'neutral', securityLevel: 'strict',
         fontFamily: '"Segoe UI", "TamilNoto", Arial, sans-serif',
-        flowchart: {htmlLabels: false, useMaxWidth: true, curve: 'basis'}});
+        themeVariables: {fontSize: '%dpx'},
+        flowchart: {htmlLabels: false, useMaxWidth: true, curve: 'basis', nodeSpacing: 30, rankSpacing: 40}});
       const out = [];
       for (let i = 0; i < codes.length; i++) {
         const r = await mermaid.render('diagram' + i, codes[i]);
         out.push(r.svg);
       }
       return out;
-    })(%s)""" % json.dumps(sources)
+    })(%s)""" % (MERMAID_FONT_PX, json.dumps(sources))
     return br.evaluate(js)
 
 
@@ -541,57 +759,186 @@ def finish_pdf(body: bytes, overlay: bytes, outline: list[tuple[int, str, int]],
     return buf.getvalue()
 
 
+# --------------------------------------------------------------------------- checks
+def page_texts(pdf: bytes) -> list[str]:
+    """The text of every page (PyMuPDF if installed: better with Tamil; else pypdf)."""
+    try:
+        import warnings  # noqa: PLC0415
+
+        warnings.filterwarnings("ignore", category=FutureWarning)
+        import fitz  # noqa: PLC0415
+
+        with fitz.open(stream=pdf, filetype="pdf") as d:
+            return [p.get_text() for p in d]
+    except ImportError:
+        from pypdf import PdfReader  # noqa: PLC0415
+
+        return [p.extract_text() or "" for p in PdfReader(io.BytesIO(pdf)).pages]
+
+
+def find_secrets(text: str) -> list[str]:
+    """Strings that look like API keys or tokens (Groq gsk_, Hugging Face hf_, OpenAI-style sk-)."""
+    text = re.sub(r"data:[\w/+.-]+;base64,[A-Za-z0-9+/=]+", "", text)  # embedded fonts are not secrets
+    out = []
+    for pat in SECRET_PATTERNS:
+        out += [m.group(0)[:6] + "..." for m in re.finditer(pat, text)]
+    return out
+
+
+def near_empty_pages(texts: list[str], limit: int = 300) -> list[tuple[int, int]]:
+    """(page, characters) of pages with less than `limit` characters of text (spaces not counted)."""
+    return [(i, n) for i, t in enumerate(texts, 1) if (n := len("".join(t.split()))) < limit]
+
+
+def lonely_headings(pdf: bytes, ids: set[str], bottom_pt: float = 105.0) -> list[tuple[str, int]]:
+    """Headings that start in the last ~1.5 cm of a page's text area (alone at the bottom)."""
+    from pypdf import PdfReader  # noqa: PLC0415
+
+    r = PdfReader(io.BytesIO(pdf))
+    out = []
+    for name, d in r.named_destinations.items():
+        hid = str(name).lstrip("/")
+        if hid not in ids:
+            continue
+        try:
+            top = float(d.top) if d.top is not None else None
+            page = r.get_destination_page_number(d) + 1
+        except Exception:  # noqa: BLE001
+            continue
+        if top is not None and top < bottom_pt:
+            out.append((hid, page))
+    return sorted(out, key=lambda x: x[1])
+
+
+def missing_anchors(html_text: str) -> list[str]:
+    ids = set(re.findall(r'\sid="([^"]+)"', html_text))
+    hrefs = set(re.findall(r'href="#([^"]+)"', html_text))
+    return sorted(h for h in hrefs if h not in ids and not h.startswith("search="))
+
+
+def run_tests() -> str:
+    """Run `python -m pytest` and return e.g. '241 passed'. The build test of this script is skipped
+    inside (it would build the guide again) and counted as passed, because this build is that test."""
+    env = dict(os.environ, PAATTU_DOCS_BUILDING="1", PYTHONIOENCODING="utf-8")
+    # no extra -q: pytest.ini already adds -q, and -qq would hide the summary line
+    r = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider"], cwd=ROOT, env=env,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600)
+    lines = (r.stdout or "").strip().splitlines()
+    summary = next((ln for ln in reversed(lines) if re.search(r"\d+ (passed|failed)", ln)), "")
+    if not summary:
+        raise SystemExit(f"could not read the result of python -m pytest:\n{r.stdout[-2000:]}")
+    counts = {k: int(n) for n, k in re.findall(r"(\d+) (passed|failed|skipped|errors?|deselected)", summary)}
+    if r.returncode != 0 or counts.get("failed") or counts.get("error") or counts.get("errors"):
+        raise SystemExit(f"python -m pytest failed, so the guide is not built:\n{r.stdout[-3000:]}")
+    own = len(re.findall(r"^def test_build_", (ROOT / "tests" / "test_docs_pdf.py").read_text(encoding="utf-8"), re.M))
+    passed = counts.get("passed", 0) + min(own, counts.get("skipped", 0))
+    other_skips = counts.get("skipped", 0) - min(own, counts.get("skipped", 0))
+    return f"{passed} passed" + (f", {other_skips} skipped" if other_skips else "")
+
+
+def render_png(pdf_file: Path, pages: list[int], out_dir: Path, zoom: float = 1.6) -> list[Path]:
+    """Pages -> PNG files (needs PyMuPDF), to look at Tamil and diagrams by eye."""
+    try:
+        import warnings  # noqa: PLC0415
+
+        warnings.filterwarnings("ignore", category=FutureWarning)
+        import fitz  # noqa: PLC0415
+    except ImportError:
+        print("note: PyMuPDF not installed, no PNG previews")
+        return []
+    out_dir.mkdir(parents=True, exist_ok=True)
+    files = []
+    with fitz.open(pdf_file) as d:
+        for n in pages:
+            if 1 <= n <= len(d):
+                f = out_dir / f"page_{n:03d}.png"
+                d[n - 1].get_pixmap(matrix=fitz.Matrix(zoom, zoom)).save(f)
+                files.append(f)
+    return files
+
+
 # --------------------------------------------------------------------------- main
-def build(out_dir: Path, browser: str | None = None, pdf: bool = True) -> dict:
+def build(out_dir: Path, browser: str | None = None, pdf: bool = True, tests: bool = True,
+          png_dir: Path | None = None) -> dict:
     from paattu import __version__ as version  # noqa: PLC0415
 
     today = dt.date.today().isoformat()
+    commit, dirty = git_info()
+    if tests:
+        print("running python -m pytest (for the test count in the guide)...")
+        PLACEHOLDERS["TEST_COUNT"] = run_tests()
+        print(f"tests: {PLACEHOLDERS['TEST_COUNT']}")
+    else:
+        PLACEHOLDERS.setdefault("TEST_COUNT", "all passed")
+    errors: list[str] = []
+    for f in [*doc_files(), CHEAT_SHEET]:
+        if s := find_secrets(f.read_text(encoding="utf-8")):
+            errors.append(f"{f.name}: looks like a secret: {s}")
+    if errors:
+        raise SystemExit("STOP: " + "; ".join(errors))
     chapters = [convert(p) for p in doc_files()]
+    cheat = convert(CHEAT_SHEET) if CHEAT_SHEET.exists() else None
     appendix, app_heads = help_appendix()
-    toc_entries = []
+    toc_entries = [(1, cheat.prefix, cheat.title)] if cheat else []
     for ch in chapters:
         toc_entries += [(lvl, hid, txt) for lvl, hid, txt in ch.headings if lvl <= 2]
     toc_entries += [(lvl, hid, txt) for lvl, hid, txt in app_heads if lvl == 1]
-    all_ids = {hid for ch in chapters for _, hid, _ in ch.headings} | {hid for _, hid, _ in app_heads}
-    all_ids |= {ch.prefix for ch in chapters}
-    missing = sorted({h for ch in chapters for h in re.findall(r'href="#([^"]+)"', ch.html)} - all_ids)
+    toc_entries.append((1, INDEX_ID, "Index"))
+    all_chapters = chapters + ([cheat] if cheat else [])
+    all_ids = {hid for ch in all_chapters for _, hid, _ in ch.headings} | {hid for _, hid, _ in app_heads}
+    all_ids |= {ch.prefix for ch in all_chapters} | {INDEX_ID}
+    missing = sorted({h for ch in all_chapters for h in re.findall(r'href="#([^"]+)"', ch.html)} - all_ids)
     if missing:
-        print(f"WARNING: links to missing headings: {missing}")
+        raise SystemExit(f"links to headings that do not exist: {missing}")
     fonts = font_face()
     out_dir.mkdir(parents=True, exist_ok=True)
     html_out, pdf_out = out_dir / f"{OUT_NAME}.html", out_dir / f"{OUT_NAME}.pdf"
     mermaid_sources = [m for ch in chapters for m in ch.mermaid]
+    terms = index_terms()
+    kw = dict(cheat=cheat, commit=commit, dirty=dirty)
     exe = find_browser(browser)
     if exe is None:
         if pdf:
             raise SystemExit("No Microsoft Edge or Chrome found: install one, or pass --edge PATH.")
-        html_out.write_text(assemble(chapters, appendix, toc_entries, None, [], version, today, fonts), encoding="utf-8")
+        html_out.write_text(assemble(chapters, appendix, toc_entries, None, [], version, today, fonts,
+                                     index=index_html(None), screen=True, **kw), encoding="utf-8")
         return {"html": html_out}
     br = Browser(exe)
     try:
         svgs = render_mermaid(br, mermaid_sources, fonts)
-        print(f"diagrams: {len(svgs)} drawn with mermaid")
-        result = {"html": html_out, "diagrams": len(svgs)}
+        sizes = [round(diagram_pt(s), 1) for s in svgs]
+        print(f"diagrams: {len(svgs)} drawn with mermaid; smallest text on paper (pt): {sizes}")
+        small = [i + 1 for i, s in enumerate(sizes) if s < MIN_DIAGRAM_PT]
+        if small:
+            errors.append(f"diagram(s) {small} would print with text under {MIN_DIAGRAM_PT} pt: "
+                          "make them smaller (split them, or flowchart LR / TD)")
+        result = {"html": html_out, "diagrams": len(svgs), "diagram_pt": sizes}
         pages: dict[str, int] = {}
+        found_terms: dict[str, list[int]] | None = None
         if pdf:
             src = br.tmp / "guide.html"
-            for attempt in range(1, 4):
+            for attempt in range(1, 6):
                 src.write_text(assemble(chapters, appendix, toc_entries, pages or {h: 888 for _, h, _ in toc_entries},
-                                        svgs, version, today, fonts), encoding="utf-8")
+                                        svgs, version, today, fonts, index=index_html(found_terms or
+                                        {t: [888] for t in terms}), **kw), encoding="utf-8")
                 body = br.pdf(src)
                 found, n = dest_pages(body)
+                texts = page_texts(body)
                 new = {h: found[h] for _, h, _ in toc_entries if h in found}
-                if new == pages:
+                first = found.get("d00", 1)
+                last = min(found.get(APPENDIX_ID, n + 1), found.get(INDEX_ID, n + 1)) - 1
+                new_terms = find_terms(texts, terms, first, last)
+                if new == pages and new_terms == found_terms:
                     break
-                pages = new
+                pages, found_terms = new, new_terms
             lost = [t for _, h, t in toc_entries if h not in pages]
             if lost:
-                print(f"WARNING: no page found for: {lost}")
-            starts = sorted((pages[h], t) for lvl, h, t in toc_entries if lvl == 1 and h in pages)
-            toc_page = found.get("toc", 2)
+                errors.append(f"no page found for: {lost}")
+            starts = sorted([(pages[h], t) for lvl, h, t in toc_entries if lvl == 1 and h in pages]
+                            + ([(found["toc"], "Contents")] if "toc" in found else []))
             chapter_of = []
             for i in range(1, n + 1):
-                name = "Contents" if i >= toc_page else ""
+                name = ""
                 for p, t in starts:
                     if p <= i:
                         name = t
@@ -600,10 +947,49 @@ def build(out_dir: Path, browser: str | None = None, pdf: bool = True) -> dict:
             ov_file.write_text(overlay_html(n, chapter_of, fonts, version, landscape_pages(body)), encoding="utf-8")
             overlay = br.pdf(ov_file)
             outline = [(lvl, t, pages[h]) for lvl, h, t in toc_entries if h in pages]
-            pdf_out.write_bytes(finish_pdf(body, overlay, outline, version))
-            result.update(pdf=pdf_out, pages=n, toc_passes=attempt)
-        html_out.write_text(assemble(chapters, appendix, toc_entries, pages or None, svgs, version, today, fonts),
-                            encoding="utf-8")
+            final_pdf = finish_pdf(body, overlay, outline, version)
+            # ---- checks on the finished PDF
+            final_texts = page_texts(final_pdf)
+            if s := find_secrets("\n".join(final_texts)):
+                errors.append(f"the PDF has text that looks like a secret: {s}")
+            body_texts = texts
+            chapter_starts = {p for p, _ in starts}
+            empty = near_empty_pages(body_texts)
+            result["near_empty"] = empty
+            bad_empty = [(p, c) for p, c in empty if p != 1]
+            heading_ids = {hid for ch in chapters for lvl, hid, _ in ch.headings if lvl >= 2}
+            lonely = lonely_headings(body, heading_ids)
+            result["lonely_headings"] = lonely
+            toc_bad = [h for h in re.findall(r'href="#([^"]+)"', toc_html(toc_entries, pages)) if h not in found]
+            if toc_bad:
+                errors.append(f"TOC links with no target in the PDF: {toc_bad}")
+            pdf_out.write_bytes(final_pdf)
+            result.update(pdf=pdf_out, pages=n, toc_passes=attempt, chapter_starts=sorted(chapter_starts),
+                          index_terms=len(found_terms or {}))
+            print(f"pages: {n}; index: {len(found_terms or {})} terms; TOC passes: {attempt}")
+            print("pages with < 300 characters of text: "
+                  + (", ".join(f"{p} ({c})" for p, c in empty) or "none") + "  (page 1 is the cover)")
+            if bad_empty:
+                print(f"WARNING: nearly empty pages besides the cover: {bad_empty}")
+            if lonely:
+                print(f"WARNING: headings alone at the bottom of a page: {lonely}")
+            if png_dir:
+                tamil = next((i for i, t in enumerate(final_texts, 1) if i > 2 and len(re.findall(r"[\u0B80-\u0BFF]", t)) > 150), None)
+                diag = sorted({found[f"diagram-{i}"] for i in range(1, len(svgs) + 1) if f"diagram-{i}" in found})
+                want = sorted({1, 2, *( [tamil] if tamil else []), *diag})
+                result["png"] = render_png(pdf_out, want, png_dir)
+                result.update(tamil_page=tamil, diagram_pages=diag)
+                print(f"PNG previews in {png_dir}: pages {want} (Tamil page {tamil}, diagram pages {diag})")
+        page_html = assemble(chapters, appendix, toc_entries, pages or None, svgs, version, today, fonts,
+                             index=index_html(found_terms), screen=True, **kw)
+        if s := find_secrets(page_html):
+            errors.append(f"the HTML has text that looks like a secret: {s}")
+        if bad := missing_anchors(page_html):
+            errors.append(f"HTML links with no target: {bad}")
+        if errors:
+            raise SystemExit("BUILD FAILED:\n  " + "\n  ".join(errors))
+        html_out.write_text(page_html, encoding="utf-8")
+        print("checks: links OK, no secrets, diagram text >= 9 pt")
         return result
     finally:
         br.close()
@@ -614,10 +1000,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-dir", type=Path, default=DOCS, help="where to write the .pdf and .html (default docs/)")
     ap.add_argument("--edge", help="path to msedge.exe or chrome.exe (default: found automatically)")
     ap.add_argument("--html-only", action="store_true", help="write only the HTML (no PDF)")
+    ap.add_argument("--no-tests", action="store_true", help="do not run pytest (the test count says 'all passed')")
+    ap.add_argument("--png", type=Path, help="also save some pages as PNG pictures in this folder (needs PyMuPDF)")
     a = ap.parse_args(argv)
     os.environ.setdefault("PYTHONIOENCODING", "utf-8")
     t0 = time.time()
-    r = build(a.out_dir, a.edge, pdf=not a.html_only)
+    r = build(a.out_dir, a.edge, pdf=not a.html_only, tests=not a.no_tests, png_dir=a.png)
     print(f"wrote {r['html']}")
     if r.get("pdf"):
         kb = r["pdf"].stat().st_size / 1024

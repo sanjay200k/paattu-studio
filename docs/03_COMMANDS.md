@@ -222,7 +222,7 @@ Edit the lyrics files if needed; QA re-runs automatically before generation.
 Next: python -m paattu generate 123731  or  python -m paattu resume 123731
 ```
 
-The "Next:" hints use the run's short id, so you can copy them as they are. The first line says why manual mode is used: `LYRICS_BACKEND=manual` (your `.env`), `--lyrics-backend manual`, the LLM backends failed (with the reason), or "no LLM key found" only when no key is set.
+The "Next:" hints use the run's short id, so you can copy them as they are. The first line says why manual mode is used: `Manual lyrics mode (LYRICS_BACKEND=manual)` (your `.env`), `Manual lyrics mode (--lyrics-backend manual)`, `Manual lyrics mode (the LLM backends failed: ...)` with the reason, or `Manual lyrics mode (no LLM key found)` only when no key is set.
 
 **Common problems:**
 
@@ -325,21 +325,26 @@ Since v0.2 the output also has an **ETA** line before generating, made from your
 python -m paattu score 123731
 ```
 
-**Example output (your real run):**
+**Example output (your real run, scored again with v0.2 on 18 Dec 2026):**
 
 ```
-                                ranked takes
-│ # │ take    │ score │ seed       │ script   │ recall │ name │ LUFS  │ TP   │ silence │ dur │ bar  │
-│ 1 │ take_01 │ 84.8  │ 1535865473 │ tamil    │ 59%    │ yes  │ -15.0 │ -0.9 │ 0.0s    │ 60s │ FAIL │
-│ 2 │ take_02 │ 75.0  │ 1535865474 │ tanglish │ 33%    │ yes  │ -15.8 │ -0.5 │ 0.0s    │ 60s │ FAIL │
+                                          ranked takes
+┌───┬─────────┬───────┬────────────┬──────────┬────────┬─────────┬──────┬───────┬──────┬─────────┬─────┬──────┐
+│ # │ take    │ score │ seed       │ script   │ recall │ lenient │ name │ LUFS  │ TP   │ silence │ dur │ bar  │
+├───┼─────────┼───────┼────────────┼──────────┼────────┼─────────┼──────┼───────┼──────┼─────────┼─────┼──────┤
+│ 1 │ take_01 │ 86.3  │ 1535865473 │ tamil    │ 59%    │ 63%     │ yes  │ -15.0 │ -0.9 │ 0.0s    │ 60s │ FAIL │
+│ 2 │ take_02 │ 77.0  │ 1535865474 │ tanglish │ 36%    │ 38%     │ yes  │ -15.8 │ -0.5 │ 0.0s    │ 60s │ FAIL │
+└───┴─────────┴───────┴────────────┴──────────┴────────┴─────────┴──────┴───────┴──────┴─────────┴─────┴──────┘
 Wrote scores.csv, report.md
 
 Next: python -m paattu listen 123731  or  python -m paattu pick 123731 1
 ```
 
-(That is the v0.1 table with the v0.2 hint. Since v0.2 the table also has a `lenient` column next to `recall`, and a `you` column once you rated takes with `listen`.)
+- `recall` is **strict** recall: the share of lyric words whisper heard exactly. The bar uses it.
+- `lenient` forgives sound-alike letters. It is used for ranking only.
+- A `you` column appears after `#` once you rated takes with `listen`.
 
-Both say FAIL because recall is below 70 %. What that means and what to do is in [06_QUALITY_SCORING.md](06_QUALITY_SCORING.md). On CPU, whisper takes about 1 to 2 minutes per minute of audio.
+Both say FAIL because strict recall is below 70 %. What that means and what to do is in [06_QUALITY_SCORING.md](06_QUALITY_SCORING.md). On CPU, whisper takes about 1 to 2 minutes per minute of audio.
 
 **Common problems:**
 
@@ -367,16 +372,25 @@ python -m paattu listen 123731
 python -m paattu listen 123731 --take 2
 ```
 
+**Example output** (the prompts are the real text from the program; the numbers are what you type):
+
 ```
-1/2: take_01  "F:\AI automation\...\takes\take_01.wav"
+Each take opens in your music player. Rate it 1 (bad) to 5 (great); Enter skips.
+  clarity = can you understand the words?   overall = would you send this to the customer?
+
+1/2: take_01  "F:\AI automation\paattu-studio\Main_content\runs\20261216-123731_birthday-priya\takes\take_01.wav"
   clarity 1-5: 4
   overall 1-5: 3
-2/2: take_02  "F:\AI automation\...\takes\take_02.wav"
+
+2/2: take_02  "F:\AI automation\paattu-studio\Main_content\runs\20261216-123731_birthday-priya\takes\take_02.wav"
   clarity 1-5: 2
   overall 1-5:
-...table with a "you" column...
+...the ranked takes table again, now with a "you" column...
+
 Next: python -m paattu pick 123731 1
 ```
+
+No takes have been rated on this PC yet, so the docs show no real table with a `you` column.
 
 At the `clarity 1-5:` and `overall 1-5:` prompts, type **only a number** from 1 to 5, or press Enter to skip. Anything else (for example a `python -m paattu ...` command pasted by mistake) is not run. paattu only says `type a number from 1 to 5, or press Enter to skip` and asks again. Press Enter to skip, or Ctrl+C to stop (ratings already given are kept). Then type your command at the normal `PS ...>` prompt.
 
@@ -408,7 +422,7 @@ python -m paattu pick 123731 2 --no-video
 python -m paattu pick 123731 1 --stems --vocal-gain 2
 ```
 
-**Example output (shape):**
+**Example output** (the lines the program prints; the numbers change per song):
 
 ```
   + final.wav, final.mp3
@@ -416,9 +430,11 @@ python -m paattu pick 123731 1 --stems --vocal-gain 2
   + video_9x16.mp4
   + video_16x9.mp4
 
-Final: -14.0 LUFS, -1.5 dBTP, 58.9 s -> FAIL
-Report: F:\AI automation\paattu-studio\Main_content\runs\20261216-123731_birthday-priya\report.md
+Final: -14.0 LUFS, -1.5 dBTP, 58.9 s -> PASS
+Report: "F:\AI automation\paattu-studio\Main_content\runs\20261216-123731_birthday-priya\report.md"
 ```
+
+If the chorus is not found, the preview line says `preview.mp3 (starts 25% in; chorus not found)`.
 
 **Common problems:**
 
@@ -605,6 +621,15 @@ python -m paattu server status
 python -m paattu server stop
 ```
 
+**Example output when the worker is not running** (real, 18 Dec 2026):
+
+```
+server: stopped
+log: F:\AI automation\paattu-studio\model_cache\server\server.log
+```
+
+**When it is running**, `server status` prints more lines (the shape is shown here):
+
 ```
 server: idle (pid 11234)
 model: acestep-v15-turbo | dtype bfloat16 | GPU NVIDIA GeForce GTX 1650
@@ -646,11 +671,39 @@ python -m paattu report 123731
 python -m paattu report 123451     # a run that stopped before lyrics were pasted
 ```
 
-**Example output (a run with no report yet):**
+**Example output (your real run 123731, v0.2):**
+
+```
+# Run report: 20261216-123731_birthday-priya
+
+- Generated: 2026-12-18 10:18
+- Preset: **birthday** | length: short (60 s) | vocal: female | bpm: 110
+- For: **Priya** (25th birthday, best friend)
+- Backend: local | model: acestep-v15-turbo | base seed: 1535865473
+
+## Generation
+
+- GPU: NVIDIA GeForce GTX 1650 (4.3 GB) | VRAM peak 3.7 GB | total 24.0 min
+- take_01: acestep-v15-turbo, 8 steps, 60 s, 629 s to generate, VRAM peak 3.5 GB
+- take_02: acestep-v15-turbo, 8 steps, 60 s, 383 s to generate, VRAM peak 3.7 GB
+
+## Takes (ranked)
+
+| take | you | total | seed | script | recall strict | recall lenient | name | LUFS | ... | bar (pre-master) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| take_01 | - | 86.3 | 1535865473 | tamil | 59% | 63% | yes | -15.0 | ... | FAIL |
+| take_02 | - | 77.0 | 1535865474 | tanglish | 36% | 38% | yes | -15.8 | ... | FAIL |
+
+## Status: best take take_01 is **FAIL** (pre-master). Run `python -m paattu pick 20261216-123731_birthday-priya <N>` to master.
+```
+
+(Columns `TP dBTP`, `max silence s` and `dur s` are cut here with `...`. The full report is in [06_QUALITY_SCORING.md](06_QUALITY_SCORING.md#reading-reportmd).)
+
+**Example output (a run with no report yet, real):**
 
 ```
 No report.md yet for 20261216-123451_birthday-priya (stage: created).
-Next stage: lyrics. Continue with: python -m paattu resume "F:\...\runs\20261216-123451_birthday-priya"
+Next stage: lyrics. Continue with: python -m paattu resume 123451
 ```
 
 ---
@@ -667,14 +720,18 @@ Next stage: lyrics. Continue with: python -m paattu resume "F:\...\runs\20261216
 python -m paattu runs
 ```
 
-**Example output (your PC):**
+**Example output (your PC, 18 Dec 2026):**
 
 ```
+                                     recent runs
+┌─────────────────────────────────────────────────────┬─────────┬───────────────────┐
 │ run                                                 │ stage   │ result            │
+├─────────────────────────────────────────────────────┼─────────┼───────────────────┤
 │ 20261216-123731_birthday-priya                      │ score   │ FAIL (pre-master) │
 │ 20261216-123451_birthday-priya                      │ created │ -                 │
 │ 20261216-114311_birthday-priya                      │ pick    │ PASS              │
 │ 20261216-113023_reel-background-temple-morning-reel │ pick    │ PASS              │
+└─────────────────────────────────────────────────────┴─────────┴───────────────────┘
 ```
 
 Result values: `PASS` / `FAIL` (final master), `PASS (pre-master)` / `FAIL (pre-master)` (scored, not picked), `QA ok` / `QA FAIL` / `QA FAIL (overridden)` (lyrics only), `-` (nothing yet).
@@ -756,7 +813,7 @@ This is not a paattu command, but you will use it:
 python -m pytest
 ```
 
-Expected: `167 passed`. No GPU and no internet needed. See [07_CODE_GUIDE.md](07_CODE_GUIDE.md).
+Expected: `{{TEST_COUNT}}` (the count when this guide was built), or more after new tests. No GPU and no internet needed. See [07_CODE_GUIDE.md](07_CODE_GUIDE.md).
 
 ## Option reference (generated from --help)
 

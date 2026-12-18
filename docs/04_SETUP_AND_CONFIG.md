@@ -63,7 +63,7 @@ winget install Git.Git
 cd "F:\AI automation\paattu-studio"
 git clone https://github.com/sanjay200k/paattu-studio.git Main_content
 cd Main_content
-git checkout rebuild-v0.1
+git checkout main
 py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
@@ -181,7 +181,7 @@ pip install -r requirements-gpu.txt
 python -m pytest
 ```
 
-Expected: `167 passed`.
+Expected: `{{TEST_COUNT}}` (the count when this guide was built), or more after new tests. Any `failed` line means something is wrong.
 
 ---
 
@@ -262,6 +262,7 @@ A **backend** is the place where ACE-Step actually runs.
   6. When cell 7 downloads `takes.zip`, go back to your PC:
      `python -m paattu resume 123731 --import takes.zip`
      (It looks in the current folder and in Downloads, including renamed copies like `takes (1).zip`.)
+- **Which code runs:** the notebook downloads `colab_generate.py` from GitHub, from branch `main` first (then the old `rebuild-v0.1` branch). If GitHub can't be reached, it uses the copy inside the notebook. So push your code changes to `main` before you use Colab.
 - **Limits:** about 12 hours per session at most, a disconnect after about 90 minutes idle, a daily GPU quota that changes, and a limit on sessions open at once. Everything in `/content` is lost when the session ends, so download `takes.zip` straight away. The first run downloads 10 to 20 GB of weights.
 - **Good for:** many takes, or full-length (3 minute) songs that would take hours on the GTX 1650.
 

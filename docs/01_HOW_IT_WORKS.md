@@ -7,19 +7,25 @@ This page follows one song from the brief to the finished files. Each stage says
 ## The whole pipeline
 
 ```mermaid
-flowchart TD
-    A[brief.yaml<br/>you write it] --> B[1. Lyrics<br/>lyrics.py]
-    B --> C[2. Lyrics QA<br/>lyrics_qa.py]
-    C -->|errors: fix or override| B
-    C -->|you approve| D[3. Music generation<br/>generate.py + colab_generate.py]
-    D --> E[4. Scoring<br/>score.py + audio.py]
-    E --> F[5. Pick a take<br/>you choose, or best is auto-picked]
-    F --> G[6. Post-processing / mastering<br/>post.py]
-    G --> H[7. Preview<br/>preview.py]
-    G --> I[8. Lyric videos<br/>video.py]
-    H --> J[9. Report<br/>report.py]
-    I --> J
-    J --> K[final/ folder<br/>final.wav, final.mp3, preview.mp3, videos]
+flowchart LR
+    subgraph make [Make the song]
+        direction TB
+        A[brief.yaml<br/>you write it] --> B[1. Lyrics<br/>lyrics.py]
+        B --> C[2. Lyrics QA<br/>lyrics_qa.py]
+        C -->|errors: fix<br/>or override| B
+        C -->|you approve| D[3. Music<br/>generate.py]
+        D --> E[4. Scoring<br/>score.py, audio.py]
+    end
+    subgraph finish [Finish the song]
+        direction TB
+        F[5. Pick a take<br/>you or auto] --> G[6. Mastering<br/>post.py]
+        G --> H[7. Preview<br/>preview.py]
+        G --> I[8. Lyric videos<br/>video.py]
+        H --> J[9. Report<br/>report.py]
+        I --> J
+        J --> K[final/ folder<br/>songs, preview, videos]
+    end
+    make --> finish
 ```
 
 You can run the stages one by one (`lyrics`, `generate`, `score`, `pick`) or all together (`make`). See [03_COMMANDS.md](03_COMMANDS.md).
@@ -171,28 +177,35 @@ Every run folder has a `run.json` file that records which stages are done, with 
 
 When an earlier stage is redone, every later stage is forgotten. For example, new lyrics clear `approved`, `generate`, `score` and `pick` from `run.json`.
 
+### Part 1: lyrics and approval
+
 ```mermaid
 flowchart TD
-    S([make BRIEF or lyrics BRIEF]) --> C[create run folder<br/>brief.yaml, brief.source.yaml]
-    C --> L{lyrics done?}
-    L -- no --> LY[write lyrics<br/>parse response.txt if it has text,<br/>else ask the LLM / manual paste]
-    LY --> M1[mark 'lyrics']
-    L -- yes --> AP
-    M1 --> AP{QA + approval}
-    AP -- q quit / Ctrl+C / crash --> STOP([prints: python -m paattu resume RUN])
-    AP -->|"QA errors and --yes without --override-qa"| STOP
-    AP -- y --> M2[mark 'approved'<br/>qa_override saved]
-    M2 --> G{backend}
-    G -- colab --> EXP[write job.json, exit] --> COL([run notebook in Colab]) --> IMP[resume RUN --import takes.zip]
-    IMP --> M3
-    G -- local / hf_space --> GEN[generate takes] --> M3[mark 'generate']
-    GEN -- error --> STOP
-    M3 --> SC[score] --> M4[mark 'score']
-    M4 --> PK[pick + master + preview + video] --> M5[mark 'pick', save 'picked']
-    M5 --> DONE([final/ ready, report.md says PASS or FAIL])
-    STOP -.-> R([python -m paattu resume RUN<br/>skips done stages])
-    R --> L
+    S([make BRIEF:<br/>new run folder]) --> L(lyrics done?)
+    L -- no --> LY[write lyrics:<br/>response.txt, LLM<br/>or manual paste]
+    LY --> AP
+    L -- yes --> AP(QA and approval)
+    AP -- "q, Ctrl+C, crash, or<br/>QA errors with --yes" --> STOP([stops and prints<br/>python -m paattu resume RUN])
+    AP -- y --> OK[mark 'approved'<br/>go to part 2]
+    STOP -.-> R([resume RUN<br/>skips done stages]) -.-> L
 ```
+
+### Part 2: music, scoring and the final files
+
+```mermaid
+flowchart TD
+    OK[approved] --> G(which backend?)
+    G -- colab --> EXP[write job.json, stop.<br/>You run the notebook<br/>in Colab]
+    EXP --> IMP[resume RUN<br/>--import takes.zip]
+    G -- "local or hf_space" --> GEN[generate takes]
+    GEN -- error --> STOP([stops: resume makes<br/>only the missing takes])
+    IMP --> SC[mark 'generate',<br/>score, mark 'score']
+    GEN --> SC
+    SC --> PK[pick, master,<br/>preview, video]
+    PK --> DONE([final/ ready<br/>report.md: PASS or FAIL])
+```
+
+Each stage is saved in `run.json` as soon as it is done (`lyrics`, `approved`, `generate`, `score`, `pick`). That is why `resume` can always carry on.
 
 Your real run `20261216-123731_birthday-priya` is at stage `score`. Its `run.json`:
 
@@ -201,11 +214,24 @@ Your real run `20261216-123731_birthday-priya` is at stage `score`. Its `run.jso
   "stages": {
     "approved": "2026-12-16T15:42:26",
     "generate": "2026-12-16T16:07:45",
-    "score": "2026-12-16T16:12:04"
+    "score": "2026-12-18T10:18:54"
   },
-  "qa_override": false
+  "qa_override": false,
+  "verdict": {
+    "stage": "pre-master",
+    "pass": false,
+    "take": "take_01",
+    "checks": [{"name": "lyric words recognised >= 70%", "value": "59%", "ok": false}, "...2 more..."],
+    "recall_strict": 0.589,
+    "recall_lenient": 0.63,
+    "lenient_would_pass": false,
+    "rating": null,
+    "at": "2026-12-18T10:18:54"
+  }
 }
 ```
+
+(The `verdict` part is shortened here. `score` has the time it was last scored: this run was scored again with v0.2 on 18 Dec.)
 
 (`lyrics` is not listed because those lyrics were written by an older version. It still counts as done, because `lyrics.ta.txt` has text.) The next step for this run is `pick`:
 

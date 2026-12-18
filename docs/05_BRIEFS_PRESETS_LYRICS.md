@@ -38,7 +38,7 @@ Save the file as **UTF-8** (PyCharm and Notepad on Windows 11 do this by default
 | `tanglish` | the Tanglish lyrics | Tanglish only |
 | `both` | takes alternate: take 1 Tamil script, take 2 Tanglish, take 3 Tamil... | Tamil, with Tanglish underneath |
 
-You always get both lyric files when the LLM writes both. In your real run, the Tamil-script take had 59 % recall and the Tanglish take 33 %, so **`tamil` is the default since v0.2** (in `new-brief` and the example briefs too). `both` still works if you want to compare: look at the `script` column in `scores.csv`.
+You always get both lyric files when the LLM writes both. In your real run, the Tamil-script take had 59 % recall and the Tanglish take 36 %, so **`tamil` is the default since v0.2** (in `new-brief` and the example briefs too). `both` still works if you want to compare: look at the `script` column in `scores.csv`.
 
 A run with only Tanglish lyrics works too: it is scored by comparing the Tanglish with the transcript in Latin letters, and its videos show the Tanglish lines.
 
@@ -136,6 +136,74 @@ A preset is a YAML file in `presets\`. It gives the music its style.
 | reel_background | intro, inst, inst, outro | intro, inst, inst, outro | inst |
 
 **On the GTX 1650, `full` (3 minutes) has not been timed yet.** 30 s and 60 s takes both took about 132 s (17 Dec 2026), but a 3-minute take needs more memory and may trigger the out-of-memory fallbacks (fewer steps, shorter). Consider `length: short`, or the Colab backend, for full songs.
+
+---
+
+## Lyrics writing guide
+
+Whisper and the listener must understand the words. These rules make Tamil singing clearer. They are the same rules the short-song prompt gives the chatbot, and lyrics QA checks most of them.
+
+| rule | why |
+|---|---|
+| **6 to 9 syllables per line.** Keep lines in one section about the same length. | Long lines are sung fast and words get swallowed. QA warns over 10. |
+| **Everyday spoken Tamil.** Write the way friends talk at home (`வாழணும்`, not `வாழ்க வளமுடன்`). | The music model and whisper both know common words better. |
+| **English words in Tamil letters** in the Tamil file: `ஹேப்பி பர்த்டே`, `காலேஜ்`. | The model sings them with a Tamil accent. QA does not count them as English. |
+| **Name at the start or end of a chorus line**, at least **2 times in every chorus**. Never in the middle of a long line. | The name is the most important word. At a line edge it gets a clear beat. QA needs 2 per chorus. |
+| **60 s song = 1 verse + 1 chorus + short outro.** 4 lines in the verse, 4 in the chorus, 2 in the outro. | More sections in 60 s means the model rushes. QA warns about more than 3 lyric sections. |
+| **Repeat the chorus exactly**, word for word. | Repetition helps the model and the listener. |
+| **No stage directions, emojis or brackets** inside lines. | Everything in a line gets sung. |
+| **Tamil and Tanglish files match line by line.** | The video shows both lines together. |
+
+### Good example (60 s birthday, for Priya)
+
+```
+[intro]
+[verse]
+காலேஜ் கேண்டீன் சாயா
+கொடைக்கானல் மழை நாள்
+எல்லாருக்கும் உன் நோட்ஸ்
+மறக்க முடியாது
+[chorus]
+ஹேப்பி பர்த்டே பிரியா
+சிரிச்சுக்கிட்டே வா வா
+நூறு வயசு வாழணும்
+பிரியா பிரியா வா
+[outro]
+பிரியா பிரியா வா
+ஹேப்பி பர்த்டே பிரியா
+```
+
+**Why it is good** (checked with the real lyrics QA: no errors):
+
+- Syllables per line: verse 6, 7, 6, 7; chorus 7, 7, 8, 7; outro 7, 7. All inside 6 to 9, and even.
+- The verse uses the three memories from the brief, in short everyday words.
+- `ஹேப்பி பர்த்டே`, `காலேஜ்`, `கேண்டீன்`, `நோட்ஸ்` are English words in Tamil letters.
+- The name is at the end of chorus line 1 and at the start of line 4: 3 times in the chorus.
+- Only verse, chorus and outro, as a 60 s song needs.
+
+### Bad example (do not write like this)
+
+```
+[verse]
+மலர்கள் மணம் வீசும் இனிய பொன்னாளில் உன் பிறந்தநாள் வாழ்த்துக்கள்
+இன்று உன் Birthday நீ எப்போதும் Happy-ஆ இரு
+[chorus]
+உன் புன்னகை பிரியா என் வாழ்வின் ஒளியே
+இந்த நாள் உனக்காக மட்டுமே பூத்தது
+[verse]
+நண்பர்கள் எல்லாரும் உன்னை வாழ்த்துகிறார்கள்
+[bridge]
+வானம் போல் உன் மனம் விரிந்து நிற்கட்டும்
+```
+
+**Why it is bad** (what the real lyrics QA says):
+
+- **Error:** the name is only once in the chorus, and in the middle of a line.
+- Lines are 12 to 21 syllables. The first line (21) cannot be sung clearly in 60 s.
+- Literary words (`பொன்னாளில்`, `வாழ்த்துகிறார்கள்`) instead of spoken Tamil.
+- `Birthday` and `Happy` in English letters inside the Tamil file.
+- 4 lyric sections (verse, chorus, verse, bridge) for a 60 s song: too many.
+- No memories from the brief. It could be for anyone.
 
 ---
 

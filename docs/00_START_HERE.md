@@ -160,6 +160,28 @@ To listen to the raw takes before you pick, use `python -m paattu listen <run>`.
 
 Before you send anything, go through the checklist in [10_LICENSING_AND_RULES.md](10_LICENSING_AND_RULES.md#checklist-before-delivering-a-song): you listened to it yourself, the name sounds right, and `report.md` says PASS (or FAIL for a reason you accept).
 
+## Customer order flow
+
+From a WhatsApp message to a happy customer. paattu does steps 2 to 4. Payment and messages are done by you, outside paattu.
+
+| step | what you do | command | file |
+|---|---|---|---|
+| 1. Order | The customer writes on WhatsApp. Ask for: the name (and how it is written in Tamil), the occasion, the relation ("best friend"), **three memories**, the style, and 60 s or 3 min. | – | your WhatsApp chat |
+| 2. Brief | Type the answers into the brief questions. | `python -m paattu new-brief` | `briefs\<preset>-<name>.yaml` |
+| 3. Song | Make the song. Paste and approve the lyrics, then wait. | `python -m paattu make briefs\birthday-divya.yaml --takes 2 --clarity` | `runs\<date-time>_<name>\` |
+| 4. Choose | Listen and rate the takes, then pick the best. (`make` asks both. Use these commands to do it again.) | `python -m paattu listen <run>` then `python -m paattu pick <run> <take>` | `runs\<run>\final\` |
+| 5. Check | Read the PASS/FAIL report. Listen to the whole song yourself. Check that the name sounds right. | `python -m paattu report <run>` | `runs\<run>\report.md` |
+| 6. Preview | Send **only** the preview on WhatsApp. It is 20 s with a beep watermark. | `explorer "runs\<run>\final"` | `final\preview.mp3` |
+| 7. Payment | The customer pays (UPI or your usual way). Wait until the money has arrived. | – | your payment app |
+| 8. Delivery | Send the finished files and the licence wording (see [What to deliver to a customer](#what-to-deliver-to-a-customer)). | – | `final.mp3`, `video_9x16.mp4`, `video_16x9.mp4`, `lyrics.ta.txt` |
+| 9. Referral | A day later, ask: did they like it? Can you use it as a sample? Do they know someone with a birthday or wedding coming up? | – | your WhatsApp chat |
+
+**Tips:**
+
+- Write the customer's exact words for the memories into the brief. Real memories make the song personal.
+- If the name is said wrongly in every take, see [Name QA false fail](08_TROUBLESHOOTING.md#name-qa-false-fail) and set `tamil_name` in the brief.
+- If the customer wants a change, do not edit the old run. Change the brief and run `make` again. Each `make` makes a new run folder.
+
 ## Map of the docs
 
 | doc | read it when |
@@ -176,4 +198,4 @@ Before you send anything, go through the checklist in [10_LICENSING_AND_RULES.md
 | [10_LICENSING_AND_RULES.md](10_LICENSING_AND_RULES.md) | Before you sell a song, or before you add a new tool. |
 | [11_ROADMAP.md](11_ROADMAP.md) | You want to know what is built and what comes next. |
 
-All of these docs are also in one file: `docs\paattu-studio-guide.pdf` (to print or read offline) and `docs\paattu-studio-guide.html` (for the browser). Rebuild them after a change with `python scripts\build_docs_pdf.py`.
+All of these docs are also in one file: `docs\paattu-studio-guide.pdf` (to print or read offline) and `docs\paattu-studio-guide.html` (for the browser, with search). The guide starts with a one-page **cheat sheet** and ends with an **index**. Rebuild them after a change with `python scripts\build_docs_pdf.py`.

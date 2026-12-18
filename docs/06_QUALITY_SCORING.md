@@ -83,7 +83,7 @@ Each measurement becomes a sub-score from 0 to 1:
 
 | part | weight | how the 0–1 sub-score is made |
 |---|---|---|
-| recall | 35 % | The **lenient** recall (0.59 → 0.59). |
+| recall | 35 % | The **lenient** recall (take_01 of your run: 0.63). |
 | name | 15 % | 1 if the name was heard, else 0. |
 | silence | 20 % | 1 if the longest inner silence ≤ 2 s. Then it falls by 0.25 per extra second (6 s or more → 0). |
 | clipping | 15 % | 1 if no clipping and true peak ≤ 0 dBTP. 0.5 if the true peak is above 0 or a few samples clip. 0 if 0.1 % or more of the samples clip. |
@@ -97,14 +97,14 @@ Each measurement becomes a sub-score from 0 to 1:
 Worked example, take_01 of your run:
 
 ```
-recall   0.589 × 0.35 = 0.206
+recall   0.63  × 0.35 = 0.221   (lenient recall; strict is 0.589)
 name     1.0   × 0.15 = 0.150
 silence  1.0   × 0.20 = 0.200
 clipping 1.0   × 0.15 = 0.150
 duration 1.0   × 0.10 = 0.100
 loudness 0.841 × 0.05 = 0.042   (-14.95 LUFS is 0.95 away from -14 → 1 - 0.95/6 = 0.841)
                        -----
-                       0.848  → 84.8
+                       0.863  → 86.3
 ```
 
 ---
@@ -128,22 +128,22 @@ loudness 0.841 × 0.05 = 0.042   (-14.95 LUFS is 0.95 away from -14 → 1 - 0.95
 
 ## Reading `scores.csv`
 
-Open it in Excel, or in PyCharm. Your real file:
+Open it in Excel, or in PyCharm. Your real file (run 123731, scored with v0.2 on 18 Dec 2026):
 
 ```
 take,total,seed,script,recall,recall_lenient,recall_mode,name_heard,lufs,true_peak,clip_ratio,max_inner_silence,duration,s_loudness,s_clipping,s_silence,s_duration,s_recall,s_name
-take_01,84.8,1535865473,tamil,0.589,0.589,tamil,True,-14.9517,-0.9,0.0,0.0,60.0,0.841,1.0,1.0,1.0,0.589,1.0
-take_02,75.0,1535865474,tanglish,0.329,0.329,tamil,True,-15.7537,-0.5,0.0,0.0,60.0,0.708,1.0,1.0,1.0,0.329,1.0
+take_01,86.3,1535865473,tamil,0.589,0.63,tamil,True,-14.9517,-0.9,0.0,0.0,60.0,0.841,1.0,1.0,1.0,0.63,1.0
+take_02,77.0,1535865474,tanglish,0.356,0.384,tamil,True,-15.7537,-0.5,0.0,0.0,60.0,0.708,1.0,1.0,1.0,0.384,1.0
 ```
 
 | column | meaning | take_01 says |
 |---|---|---|
 | `take` | file name in `takes\` | take_01.wav |
-| `total` | score 0–100 (rows are sorted by it) | 84.8, the best |
+| `total` | score 0–100 (rows are sorted by it) | 86.3, the best |
 | `seed` | the random seed. Use `--seed` to make it again | 1535865473 |
 | `script` | which lyrics were sung: `tamil`, `tanglish` or `none` | Tamil script |
 | `recall` | strict share of lyric words whisper found (0–1); used by the bar | 0.589 = 59 %, **below 0.70** |
-| `recall_lenient` | the same with sound-alike letters folded; used for ranking | 0.589 |
+| `recall_lenient` | the same with sound-alike letters folded; used for ranking (and for `s_recall`) | 0.63 = 63 % |
 | `recall_mode` | `tamil` (Tamil script compared) or `latin` (Tanglish-only run, romanised) | tamil |
 | `name_heard` | name recognised | True |
 | `lufs` | raw loudness | -14.95 (mastering will set -14) |
@@ -153,16 +153,20 @@ take_02,75.0,1535865474,tanglish,0.329,0.329,tamil,True,-15.7537,-0.5,0.0,0.0,60
 | `duration` | seconds | 60.0, exactly on target |
 | `s_*` | the 0–1 sub-scores from the table above | |
 
-**Reading it:** take_01 (Tamil script) is clearly better than take_02 (Tanglish): 59 % vs 33 % recall. For this song, ACE-Step pronounced the Tamil-script lyrics better. Both FAIL pre-master only because of recall.
+**Reading it:** take_01 (Tamil script) is clearly better than take_02 (Tanglish): 59 % vs 36 % strict recall (63 % vs 38 % lenient). For this song, ACE-Step pronounced the Tamil-script lyrics better. Both FAIL pre-master only because of recall.
 
 ## Reading `report.md`
 
-Your real report (made with v0.1), with notes. Since v0.2 the takes table has three more columns: **you** (your `listen` rating, for example `4.5 (c5/o4)`), **recall strict** and **recall lenient** instead of one `recall` column. When strict recall fails but lenient would pass, a line *"Would pass with lenient matching (75% lenient vs 60% strict)"* follows the status.
+Your real report (run 123731, made by v0.2 on 18 Dec 2026), with notes after `<-`.
+
+- **you** is your `listen` rating, for example `4.5 (c5/o4)` (clarity 5, overall 4). `-` means not rated yet.
+- **recall strict** decides PASS/FAIL. **recall lenient** forgives sound-alike letters and is used for ranking.
+- When strict recall fails but lenient would pass, a line *"Would pass with lenient matching (75% lenient vs 60% strict)"* follows the status. Here lenient (63 %) is also below 70 %, so the line is not shown.
 
 ```markdown
 # Run report: 20261216-123731_birthday-priya
 
-- Generated: 2026-12-16 16:12
+- Generated: 2026-12-18 10:18
 - Preset: **birthday** | length: short (60 s) | vocal: female | bpm: 110     <- from brief.yaml
 - For: **Priya** (25th birthday, best friend)
 - Backend: local | model: acestep-v15-turbo | base seed: 1535865473        <- from job.json
@@ -176,32 +180,32 @@ Your real report (made with v0.1), with notes. Since v0.2 the takes table has th
 
 ## Takes (ranked)
 
-| take | total | seed | script | recall | name | LUFS | TP dBTP | max silence s | dur s | bar (pre-master) |
-|---|---|---|---|---|---|---|---|---|---|---|
-| take_01 | 84.8 | 1535865473 | tamil | 59% | yes | -15.0 | -0.9 | 0.0 | 60.0 | FAIL |      <- FAIL: recall < 70 %
-| take_02 | 75.0 | 1535865474 | tanglish | 33% | yes | -15.8 | -0.5 | 0.0 | 60.0 | FAIL |
+| take | you | total | seed | script | recall strict | recall lenient | name | LUFS | TP dBTP | max silence s | dur s | bar (pre-master) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| take_01 | - | 86.3 | 1535865473 | tamil | 59% | 63% | yes | -15.0 | -0.9 | 0.0 | 60.0 | FAIL |   <- FAIL: strict recall < 70 %
+| take_02 | - | 77.0 | 1535865474 | tanglish | 36% | 38% | yes | -15.8 | -0.5 | 0.0 | 60.0 | FAIL |
 
-_Pre-master bar ignores loudness/peak (fixed in post)._
+_Pre-master bar ignores loudness/peak (fixed in post). The bar uses strict recall; lenient recall forgives sound-alike letters (ள/ழ/ல, ண/ந/ன, ற/ர, long/short vowels) and is used for ranking. "you" = your rating from `python -m paattu listen` (rated takes rank first)._
 
 ## Status: best take take_01 is **FAIL** (pre-master). Run `python -m paattu pick 20261216-123731_birthday-priya <N>` to master.
 ```
 
-After `pick`, the "Status" line is replaced by a **Final master** table and the overall verdict. For example:
+After `pick`, the "Status" line is replaced by a **Final master** table and the overall verdict. This is the real end of the report of run 114311 (a short test song that passed):
 
 ```markdown
 ## Final master (take_01)
 
 | check | value | result |
 |---|---|---|
-| lyric words recognised >= 70% | 59% | FAIL |
+| lyric words recognised >= 70% | 100% | PASS |
 | recipient name heard | yes | PASS |
-| no clipping (true peak <= -1.0 dBTP) | -1.50 dBTP | PASS |
-| loudness -14 +-1 LUFS | -14.02 LUFS | PASS |
+| no clipping (true peak <= -1.0 dBTP) | -12.50 dBTP | PASS |
+| loudness -14 +-1 LUFS | -13.87 LUFS | PASS |
 | no silence > 2 s inside | 0.00 s | PASS |
 
-## Overall: **FAIL**
+## Overall: **PASS**
 
-Files in `final/`: final.mp3, final.wav, lyrics.ta.txt, ...
+Files in `final/`: final.mp3, final.wav, lyrics.ta.txt, lyrics.tanglish.txt, lyrics_16x9.ass, lyrics_9x16.ass, preview.mp3, video_16x9.mp4, video_9x16.mp4
 ```
 
 If you approved lyrics despite QA errors, the report also has a line **"QA overridden by user"** with the errors listed.

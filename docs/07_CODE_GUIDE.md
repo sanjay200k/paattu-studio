@@ -12,46 +12,46 @@ This page is for reading and changing the code. All program code is in `paattu\`
 
 ## How the modules call each other
 
+### Part 1: commands and the modules they use
+
 ```mermaid
 flowchart LR
     main[__main__.py] --> cli[cli.py<br/>doctor, presets, new-brief]
-    cli --> clip[cli_pipeline.py<br/>lyrics, generate, score, listen, pick,<br/>make, resume, report, runs,<br/>local-test, space-info]
+    cli --> clip[cli_pipeline.py<br/>lyrics, generate, score,<br/>listen, pick, make, resume,<br/>report, runs, local-test,<br/>space-info]
     cli --> clis[cli_speed.py<br/>server, batch]
-    clis --> clip
-    clis --> server[server.py]
-    gen --> server
-    gen --> timings[timings.py]
-    clip --> listen[listen.py]
-    cli --> config[config.py]
-    cli --> brief[brief.py]
-    cli --> presets[presets.py]
-    clip --> runs[runs.py]
-    clip --> lyrics[lyrics.py]
-    clip --> qa[lyrics_qa.py]
+    clip --> lyr[lyrics.py<br/>lyrics_qa.py]
     clip --> gen[generate.py]
-    clip --> score[score.py]
-    clip --> post[post.py]
-    clip --> preview[preview.py]
-    clip --> video[video.py]
-    clip --> report[report.py]
-    brief --> presets
-    runs --> brief
-    lyrics --> tamil[tamil.py]
-    qa --> tamil
-    score --> tamil
-    video --> tamil
-    gen --> lyrics
-    score --> audio[audio.py]
-    post --> audio
-    preview --> audio
-    video --> audio
-    video --> score
-    gen -- subprocess --> cg[notebooks/colab_generate.py<br/>runs in acestep-venv]
-    server -- folder queue --> cg
+    clip --> sco[score.py<br/>listen.py]
+    clip --> fin[post.py, preview.py<br/>video.py, report.py]
+    clip --> runs[runs.py]
+    clis --> server[server.py]
+```
+
+`cli_speed.py` also calls the functions of `cli_pipeline.py` (for `batch`), and `generate.py` sends jobs to `server.py` when the worker runs.
+
+### Part 2: helpers and the generator
+
+```mermaid
+flowchart LR
+    gen[generate.py] --> lyrics[lyrics.py]
+    gen --> timings[timings.py]
+    gen -- subprocess --> cg[colab_generate.py<br/>in acestep-venv]
+    server[server.py] -- folder queue --> cg
     gen -- gradio_client --> space[(HF Space)]
     cg --> ace[(ACE-Step 1.5)]
-    config -.used by almost all.- clip
+    lyrics --> tamil[tamil.py]
+    qa[lyrics_qa.py] --> tamil
+    score[score.py] --> tamil
+    video[video.py] --> tamil
+    video --> score
+    score --> audio[audio.py]
+    post[post.py] --> audio
+    preview[preview.py] --> audio
+    video --> audio
+    runs[runs.py] --> brief[brief.py] --> presets[presets.py]
 ```
+
+`config.py` (settings and paths) is used by almost every module, so it is not drawn.
 
 ## Module by module
 
@@ -458,4 +458,4 @@ python scripts\build_colab_notebook.py
 python -m pytest tests\test_colab.py
 ```
 
-The notebook embeds a copy of the script, and a test fails if they differ. The notebook first downloads the script from GitHub, trying the branches in `GITHUB_BRANCHES` in `scripts\build_colab_notebook.py` in order (`main`, then `rebuild-v0.1`), and uses its embedded copy if neither works. So **push** your change (to `main`) before using Colab.
+The notebook embeds a copy of the script, and a test fails if they differ. The notebook first downloads the script from GitHub, trying the branches in `GITHUB_BRANCHES` in `scripts\build_colab_notebook.py` in order: `main` first, then the old `rebuild-v0.1` branch. It uses its embedded copy if neither works. So **push** your change (to `main`) before using Colab.

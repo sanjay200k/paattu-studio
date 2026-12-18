@@ -2,7 +2,7 @@
 
 ## Built (v0.2)
 
-Version **0.2.0**, branch `rebuild-v0.1` (merged into `main`), December 2026. Everything in this section exists in the code and has tests (`python -m pytest`).
+Version **0.2.0**, branch `main`, December 2026. (The work was done on the branch `rebuild-v0.1`, which is merged into `main`.) Everything in this section exists in the code and has tests (`python -m pytest`).
 
 ### Built in v0.1
 
@@ -54,7 +54,7 @@ The 12 known issues listed in v0.1 are fixed, each with a test:
 
 | issue | what it means for you | what to do today |
 |---|---|---|
-| **Tamil pronunciation.** Whisper recall is the check that fails most (your v0.1 run: 59 % and 33 %, the bar needs 70 %). | Many takes FAIL the bar even when they sound fine to a Tamil speaker. | Listen and rate (`listen`), use `--clarity`, short lines, `language: tamil`, more takes. Roadmap item 2. |
+| **Tamil pronunciation.** Whisper recall is the check that fails most (your run 123731: 59 % and 36 % strict, 63 % and 38 % lenient; the bar needs 70 %). | Many takes FAIL the bar even when they sound fine to a Tamil speaker. | Listen and rate (`listen`), use `--clarity`, short lines, `language: tamil`, more takes. Roadmap item 2. |
 | **RAM on a 16 GB PC.** The generator and the worker use about 10 GB of RAM. | With a browser or chat apps open, takes get 3 to 5 times slower. | Close apps, `server stop` when done. See [08_TROUBLESHOOTING.md](08_TROUBLESHOOTING.md). |
 | **First job after an idle break is slow** (283 s instead of 63 s). | Windows paged the worker to disk. | Close other apps while the worker waits. |
 | **Full-length songs (3 min) on 4 GB VRAM.** Out-of-memory fallbacks can shorten takes (×0.75). | A `full` song may come out shorter than 180 s. | Use Colab (16 GB GPU) for `full` songs. |
@@ -66,7 +66,7 @@ The 12 known issues listed in v0.1 are fixed, each with a test:
 
 These things are built and tested with automatic tests, but were **not** checked for real on your PC, or cannot be checked by paattu. Treat them as "should work", not "proven".
 
-- **A full v0.2 vocal song on your PC.** No run made with v0.2 is in `runs\` yet (the newest is from 16 Dec 2026, made with v0.1). The v0.2 timings (63 s per take through the worker) come from 60 s **instrumental** test takes.
+- **A full v0.2 vocal song on your PC.** All 4 runs in `runs\` were **generated** on 16 Dec 2026, before v0.2 (v0.2 started on 17 Dec). Runs 123731 and 113023 were **scored again** with v0.2 (their `run.json` has strict and lenient recall), so v0.2 scoring and reports are checked on real takes. But no song was generated, rated with `listen` and picked with v0.2 yet. The v0.2 timings (63 s per take through the worker) come from 60 s **instrumental** test takes. (`"version": 1` in `job.json` is the file format, not the paattu version.)
 - **That `--clarity` really raises recall.** It is not measured yet. Compare `recall` in `report.md` with and without it on the same brief.
 - **That lenient recall matches what a listener hears.** Not measured against human ratings yet. Your `listen` ratings will show it over time.
 - **The chorus-start preview on a real vocal take.** Tested with made-up word times, not checked by ear.
@@ -82,7 +82,7 @@ These are planned but **not built** yet.
 | order | item | what it is | why in this order |
 |---|---|---|---|
 | 1 | **Gradio UI (v0.3)** | A web page on your PC: brief form, lyrics editor with live QA, a player for each take with its scores, one-click pick and download. | Today's main pain is speed of *your* work: typing commands, opening files, listening to takes one by one. A UI helps every song, needs no new AI, and is low risk. |
-| 2 | **Better Tamil pronunciation (v0.4)**: LoRA fine-tune of ACE-Step 1.5 on Tamil, plus a Tamil G2P pass | Train a small LoRA add-on on licensed or self-recorded Tamil singing (kuthu, gaana, folk, devotional). G2P would rewrite lyrics into a spelling the model pronounces better. | Recall is the check that fails most (your real run: 59 % and 33 %). It is the biggest quality gain, but it needs training data with clear rights and a bigger GPU (Colab or rented), so it comes after the UI. |
+| 2 | **Better Tamil pronunciation (v0.4)**: LoRA fine-tune of ACE-Step 1.5 on Tamil, plus a Tamil G2P pass | Train a small LoRA add-on on licensed or self-recorded Tamil singing (kuthu, gaana, folk, devotional). G2P would rewrite lyrics into a spelling the model pronounces better. | Recall is the check that fails most (your real run: 59 % and 36 %). It is the biggest quality gain, but it needs training data with clear rights and a bigger GPU (Colab or rented), so it comes after the UI. |
 | 3 | **Batch briefs from CSV** | One spreadsheet row per order → brief files → `batch`. (`batch` itself exists since v0.2.) | Useful once orders grow. |
 | 4 | **Multi-voice duets** | Male + female parts in one song. | Depends on what ACE-Step can do reliably. Needs prompt and lyrics-format work. |
 | idea | **Suno import** | Import audio from a **paid** Suno plan as takes, then score/master/video with paattu. | Only an idea. Suno free-tier audio can't be sold (see [10_LICENSING_AND_RULES.md](10_LICENSING_AND_RULES.md)), so it would need a clear check of plan terms. Today the generic `--import` already accepts a zip of audio files, after a `job.json` is written with `--backend colab`. |
