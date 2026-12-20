@@ -8,7 +8,7 @@ The repo is only one part. ACE-Step and its large files sit **next to** the repo
 F:\AI automation\paattu-studio\
 ├── Main_content\        this git repo (paattu). Its .venv holds only paattu's small packages.
 ├── ACE-Step-1.5\        the official ACE-Step 1.5 source code (git clone). Not part of this repo.
-├── acestep-venv\        a separate Python 3.11 venv with torch + CUDA + ACE-Step (about 6 GB).
+├── acestep-venv\        a separate Python 3.11 venv with torch + CUDA + ACE-Step (about 7 GB).
 ├── model_cache\         all big downloads and temp files, so nothing goes on C:
 │   ├── checkpoints\     ACE-Step model weights (2B turbo, VAE, text encoder, LM: about 10.1 GB)
 │   ├── hf\              Hugging Face cache

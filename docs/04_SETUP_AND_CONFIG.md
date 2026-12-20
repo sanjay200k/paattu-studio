@@ -11,7 +11,7 @@ paattu uses **two** venvs:
 | venv | where | what is in it | size |
 |---|---|---|---|
 | `.venv` | `Main_content\.venv` | paattu's small packages: typer, rich, pydantic, faster-whisper, pyloudnorm... | about 650 MB |
-| `acestep-venv` | `F:\AI automation\paattu-studio\acestep-venv` | ACE-Step 1.5, torch 2.7.1 with CUDA 12.8, gradio... | about 6 GB |
+| `acestep-venv` | `F:\AI automation\paattu-studio\acestep-venv` | ACE-Step 1.5, torch 2.7.1 with CUDA 12.8, gradio... | about 7 GB |
 
 **Why separate?** ACE-Step needs exact versions of torch, numpy, gradio and typer that clash with paattu's. Keeping them apart means a pip install in one can never break the other. paattu talks to ACE-Step by starting a separate process (see [07_CODE_GUIDE.md](07_CODE_GUIDE.md)).
 

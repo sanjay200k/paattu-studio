@@ -61,7 +61,7 @@ This project has two boxes:
 | box | what is inside | who uses it |
 |---|---|---|
 | `.venv` | Small packages for paattu itself (about 650 MB). | **You.** Your prompt shows `(.venv)` when it is on. |
-| `acestep-venv` | The AI music model's big packages (about 6 GB). | Only paattu. It starts this one by itself. |
+| `acestep-venv` | The AI music model's big packages (about 7 GB). | Only paattu. It starts this one by itself. |
 
 **Why two?** Both programs need some of the same packages, but in different versions. In one box they would break each other. In two boxes they can't.
 
