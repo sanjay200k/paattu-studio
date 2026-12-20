@@ -195,7 +195,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 <div class="meta">
 <div><b>Version:</b> v0.2.1</div>
 <div><b>Last updated:</b> 2026-12-20</div>
-<div><b>Git commit:</b> <code>65c5647</code> plus changes not committed yet</div>
+<div><b>Git commit:</b> <code>60b997e</code></div>
 <div><b>Contents:</b> cheat sheet, big picture, recipes, beginner mistakes, docs 00 to 11, Appendix A (--help of every command), index</div>
 </div>
 <p class="small">Built from the Markdown files in <code>docs\</code> by <code>python scripts\build_docs_pdf.py</code>.
@@ -2338,7 +2338,7 @@ When it sounds right: python <span class="nw">-m</span> paattu deliver 115951</c
 <p>Careful: <code>priya</code> does <strong>not</strong> work on your PC right now, because three runs contain &quot;priya&quot;:</p>
 <pre class="code hl short"><code>ERROR: run &#x27;priya&#x27; not found; ambiguous: [&#x27;20261216-114311_birthday-priya&#x27;, &#x27;20261216-123451_birthday-priya&#x27;,
 &#x27;20261216-123731_birthday-priya&#x27;]</code></pre>
-<p>Use the time part, such as <code>123731</code>, which is unique. <code>RUN</code> in an example means: type your own run id here. Be careful with <code>generate</code> on a finished song: it makes the takes again. Your first real v0.2 song is <code>115951</code> (<code>20261218-<wbr>115951_<wbr>birthday-<wbr>divya</code>); most examples on this page use it. Your English song is <code>220007</code>.</p>
+<p>Use the time part, such as <code>123731</code>, which is unique. <code>RUN</code> in an example means: type your own run id here. Be careful with <code>generate</code> on a finished song: it makes new takes, and moves the old takes and <code>final\</code> to the <code>archive\</code> folder of the run. Your first real v0.2 song is <code>115951</code> (<code>20261218-<wbr>115951_<wbr>birthday-<wbr>divya</code>); most examples on this page use it. Your English song is <code>220007</code>.</p>
 <hr />
 <div class="keep"><h2 id="d03-doctor">doctor</h2>
 <p><strong>What it does:</strong> checks Python, ffmpeg, your GPU, the ACE-Step venv, the model cache, whisper settings, API keys, which lyrics and music backends are available, demucs, the Tamil font, and the terminal encoding.</p></div>
@@ -4991,7 +4991,7 @@ Files in <span class="sb">`final/`</span>: final.mp3, final.wav, lyrics.ta.txt, 
 <td>0 %</td>
 <td>0 %</td>
 <td>no</td>
-<td>all pass; final master -13.96 LUFS, -1.50 dBTP, no gaps</td>
+<td>after mastering: -13.96 LUFS, -1.50 dBTP, no gaps</td>
 </tr>
 <tr id="d06-t6r2">
 <td>take_02</td>
@@ -6774,7 +6774,7 @@ hint: You&#x27;ve added another git repository inside your current repository.</
 </tr>
 <tr id="d09-t1r64">
 <td><strong>manual paste</strong></td>
-<td>You copy <code><span class="nw">prompt.txt</span></code> into a chatbot and paste the answer into <code><span class="nw">response.txt</span></code>. Your <code><span class="nw">.env</span></code> is set to this mode.</td>
+<td>You copy <code><span class="nw">prompt.txt</span></code> into a chatbot and paste the answer into <code><span class="nw">response.txt</span></code>. This guide uses this mode.</td>
 </tr>
 <tr id="d09-t1r65">
 <td><strong>mastering</strong></td>
@@ -8021,7 +8021,7 @@ hint: You&#x27;ve added another git repository inside your current repository.</
 <div class="e"><a href="#search=aksharam">aksharam</a> <span class="pg">131</span></div>
 <div class="e"><a href="#search=API">API</a> <span class="pg">20, 43, 48, 49, 69, 74, 78, 116</span></div>
 <div class="e"><a href="#search=API%20key">API key</a> <span class="pg">20, 131, 135</span></div>
-<div class="e"><a href="#search=archive">archive</a> <span class="pg">34, 45, 47, 56, 63, 101, 107, 117</span></div>
+<div class="e"><a href="#search=archive">archive</a> <span class="pg">34, 45, 47, 49, 56, 63, 101, 107</span></div>
 <div class="e"><a href="#search=ASS">ASS</a> <span class="pg">9, 36, 42, 45, 99, 112, 117, 131</span></div>
 <div class="letter">B</div>
 <div class="e"><a href="#search=backend">backend</a> <span class="pg">30, 32, 33, 34, 37, 39, 42, 43</span></div>
