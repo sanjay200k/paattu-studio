@@ -1,8 +1,10 @@
 # Start here
 
+> **New to paattu-studio?** Read [How paattu-studio works (the big picture)](big_picture.md) first. For copy-paste steps, use the [recipes](recipes.md). If something goes wrong, look at the [beginner mistakes](beginner_mistakes.md).
+
 ## What is paattu-studio?
 
-- paattu-studio is a Python program that makes **custom Tamil songs**. "Paattu" (பாட்டு) means "song".
+- paattu-studio is a Python program that makes **custom Tamil songs**. "Paattu" (பாட்டு) means "song". English songs work as a workaround, with limits: see [recipe C](recipes.md#c-make-an-english-song).
 - You describe the song in a small text file called a **brief** (who it is for, the occasion, three memories, the style).
 - The program writes **Tamil lyrics**, checks them, and then makes the **music and singing** with a free AI music model called **ACE-Step 1.5**.
 - It makes several versions ("takes"), listens to each one with a speech-recognition model (**whisper**), and ranks them.
@@ -32,7 +34,7 @@ length: short
 | `preview.mp3` | A 20-second sample with a beep every 6 seconds (a "watermark"), so you can show it before the customer pays. |
 | `video_9x16.mp4` | A tall lyric video for Instagram Reels / YouTube Shorts / WhatsApp status. |
 | `video_16x9.mp4` | A wide lyric video for YouTube. |
-| `lyrics.ta.txt`, `lyrics.tanglish.txt` | The lyrics in Tamil script and in Tanglish (Tamil written with English letters). |
+| `lyrics.ta.txt`, `lyrics.tanglish.txt` | The lyrics in Tamil script and in Tanglish (Tamil written with English letters). Only the ones you gave: run 115951 has only Tamil. An English song has only the second file. |
 
 The run folder also has `report.md`, a short report that says **PASS** or **FAIL** for each quality check, and (after `deliver`) a `deliver\` folder with exactly the files to send plus ready WhatsApp messages.
 
@@ -49,7 +51,7 @@ The run folder also has `report.md`, a short report that says **PASS** or **FAIL
 
 This assumes the setup in [04_SETUP_AND_CONFIG.md](04_SETUP_AND_CONFIG.md) is already done on your PC (it is, on your GTX 1650 PC).
 
-**Time on the GTX 1650:** the model needs about **6 to 7 minutes to load**. Load it once per session with `server start --wait`. After that, one 60-second take takes about **1 to 5 minutes** through the warm worker. Your first real song (run 115951) made 2 takes in **7.2 minutes**: 292 s for the first take (the worker had been idle) and 137 s for the second. If RAM is full (a browser open), a take can take 6 to 10 minutes. Close other apps and use `--takes 2`.
+**Time on the GTX 1650:** the model needs about **6 to 7 minutes to load**. Load it once per session with `server start --wait`. After that, one 60-second take takes about **1 to 5 minutes** through the warm worker. Your first real song (run 115951) made 2 takes in **7.2 minutes**: 292 s for the first take (the worker had been idle) and 137 s for the second. Run 220007 needed 72 s and 448 s (8.7 minutes). If RAM is full (a browser open), a take can take 6 to 10 minutes. Close other apps and use `--takes 2`.
 
 ### 1. Open the terminal and get ready
 
@@ -98,7 +100,7 @@ python -m paattu make briefs\birthday-divya.yaml --takes 2 --clarity
 
 1. **Paste the lyrics.** paattu shows the run id in big digits (for example `115951`) and opens **this run's** `prompt.txt` and `response.txt` in your editor (`--no-open` turns that off). Copy all of `prompt.txt` into any free chatbot (Gemini, ChatGPT, Claude...). Paste **only the chatbot's reply** into `response.txt`, **below** the lines that start with `#`. Save with Ctrl+S, and press the **Enter key** in the terminal. If `response.txt` holds the prompt itself or text copied from the terminal, paattu says `Not accepted` and waits for you to fix it.
 2. **Approve.** The lyrics and the QA result are printed (QA = an automatic check of the lyrics). Read them. Type `y` to approve, `r` to check again after you edit the files, or `q` to stop.
-3. **Wait.** An ETA line tells you how long. The takes are generated (about 2 to 5 minutes for 2 takes with the warm worker), then scored by whisper on the CPU (about 2 to 4 minutes).
+3. **Wait.** An ETA line tells you how long. The takes are generated (7.2 and 8.7 minutes for 2 takes in your two real songs), then scored by whisper on the CPU (about 6 minutes).
 4. **Listen and rate.** paattu asks "Listen to the top takes and rate them now?". Press Enter. Each take opens in your music player. The player often takes the keyboard, so **click back in the terminal window first**. Then type **clarity** and **overall** from 1 to 5 (Enter skips). Only type a number here, not a command. After each take paattu says `saved: ...` or `skipped`. If nothing was saved, it says so and asks `Rate again?`. Your ratings decide the ranking.
 5. **Pick.** A table of the top takes appears. Press **Enter** to accept the best one, or type another take number.
 6. The song is mastered, and the preview (starting at the first chorus) and the two videos are made. The end of the screen lists the 3 files to play and the next command:
@@ -143,6 +145,8 @@ This frees about 10 GB of RAM.
 ```powershell
 python -m paattu resume 115951
 ```
+
+**No `final\` folder?** The pick step did not run. Pick a take yourself: `python -m paattu pick 220007 1` (run id, then take number).
 
 **Want to rate again, or pick another take?** `python -m paattu listen 115951`, then `python -m paattu pick 115951 2`, then `python -m paattu deliver 115951` again.
 
@@ -221,6 +225,9 @@ From a WhatsApp message to a happy customer. paattu does steps 2 to 4. Payment a
 
 | doc | read it when |
 |---|---|
+| [big_picture.md](big_picture.md) | You are new, and want to understand the whole program. |
+| [recipes.md](recipes.md) | You want the exact steps for a job. |
+| [beginner_mistakes.md](beginner_mistakes.md) | You see red text, or something looks wrong. |
 | [01_HOW_IT_WORKS.md](01_HOW_IT_WORKS.md) | You want to understand each step from brief to final song. |
 | [02_FOLDERS_AND_FILES.md](02_FOLDERS_AND_FILES.md) | You want to know what a file or folder is, and whether you may edit it. |
 | [03_COMMANDS.md](03_COMMANDS.md) | You need the exact command, flag or example. |

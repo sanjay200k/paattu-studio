@@ -30,7 +30,7 @@ The 12 known issues listed in v0.1 are fixed, each with a test:
 |---|---|---|
 | 1 | Old whisper transcripts reused after regenerating. | Transcripts are cached by the **sha1 of the wav** (`transcripts\<hash>_<whisper size>.json`); `lyric_timing.json` stores the take's hash too. A new take never reuses old text or timing. |
 | 2 | Tanglish-only lyrics scored 0 %; no subtitles. | Tanglish is compared with the transcript **romanised** (both as phonetic keys); videos align Tanglish lines the same way. |
-| 3 | "Next:" hints had unquoted paths. | Hints use the short run id (`python -m paattu score 123731`); any path printed is quoted. |
+| 3 | "Next:" hints had unquoted paths. | Hints use the short run id (`python -m paattu score 115951`); any path printed is quoted. |
 | 4 | Regenerating deleted old takes silently. | Old takes, transcripts, scores and `final\` move to `RUN\archive\<time>\` (the path is printed). `--replace` deletes instead. |
 | 5 | HF Space: one failed take stopped the batch. | Finished takes are kept, failures are recorded in `takes\meta.json`, and `resume` makes **only the missing takes** (same seeds), on every backend. |
 | 6 | `new-brief` crashed on bad answers. | It asks again until the answer is valid. |
@@ -46,9 +46,9 @@ The 12 known issues listed in v0.1 are fixed, each with a test:
 - **Tamil quality:** `language: tamil` is the default; short songs get a 1 verse + 1 chorus + short outro prompt with 6–9 syllable lines, and QA warns about extra sections and lines over 10 syllables. `--bpm` and `--clarity` on `generate`/`make`/`resume`/`batch`.
 - **Fairer scoring:** strict and **lenient** recall (sound-alike Tamil letters folded, see [06_QUALITY_SCORING.md](06_QUALITY_SCORING.md)). The bar uses strict; ranking uses lenient; the report says when lenient would pass.
 - **Your ears count:** `listen` plays the top takes and stores your 1–5 ratings; rated takes rank first.
-- **Previews start at the first chorus** (whisper word times), with the old 25 % rule as fallback. (This was roadmap item 3.)
+- **Previews start at the first chorus** (whisper word times), with the old 25 % rule as fallback.
 - **Docs:** one complete guide, `docs\paattu-studio-guide.pdf` (and `.html`), built from these files by `python scripts\build_docs_pdf.py`.
-- **Speed:** `server start|stop|status` keeps ACE-Step loaded between jobs; `batch` does lyrics for many briefs first, then generates them unattended; an ETA from your own past timings is printed before each local generation. (`batch` covers most of roadmap item 4; CSV input is still open.)
+- **Speed:** `server start|stop|status` keeps ACE-Step loaded between jobs; `batch` does lyrics for many briefs first, then generates them unattended; an ETA from your own past timings is printed before each local generation. (CSV input for `batch` is still open.)
 
 ### New in v0.2.1
 
@@ -92,16 +92,32 @@ Run `20261218-115951_birthday-divya`, 18 Dec 2026, on your GTX 1650. You made th
 | **Full-length songs (3 min) on 4 GB VRAM.** Out-of-memory fallbacks can shorten takes (×0.75). | A `full` song may come out shorter than 180 s. | Use Colab (16 GB GPU) for `full` songs. |
 | **Whisper runs on the CPU.** `.venv` has no CUDA torch. | Scoring takes about 1 to 2 minutes per minute of audio. | Normal. Leave it running. |
 | **Lenient recall is a heuristic.** It folds sound-alike letters by a fixed table. | It can count a word as heard that a listener would call wrong. | The bar still uses strict recall. Your ears decide (`listen`). |
+| **English songs.** There is no `language: english`. See [English songs](#english-songs) below. | An English song always says FAIL (run 220007: 0 %), may have a Tamil accent, has no chorus preview, and its video lines are not in time. | Use [recipe C](recipes.md#c-make-an-english-song), and judge by ear. |
 | **No UI.** Everything is typed in PowerShell. | More typing, more chances for typos. | The daily flow in [00_START_HERE.md](00_START_HERE.md). Roadmap item 1. |
+
+### English songs
+
+paattu was built for Tamil. Run 220007 (19 Dec 2026, English lyrics, run as `tanglish`) showed four limits:
+
+| limit | reason | seen in run 220007 |
+|---|---|---|
+| The model is asked for a Tamil singer. | The caption always says "tamil vocals, tamil lyrics", and the job says `vocal_language: ta`. | Both are in its `job.json`. |
+| The score doesn't work. | Whisper's language is always `ta`. | 0 % recall, name "no", both takes FAIL. |
+| The subtitles are not in time. | They need whisper's words. No line was matched. | 10 lines, spread evenly. |
+| The preview misses the chorus. | The chorus is found from the same words. | "starts 25% in; chorus not found" |
+
+**Planned fix, not built yet:** a `language: english` option in the brief. It would ask for English vocals, tell the model and whisper that the language is English, compare English words with English words, and ask the chatbot for English lyrics. Subtitle times and the chorus preview should then work too, because they use the same whisper words.
 
 ## Not verified
 
 These things are built and tested with automatic tests, but were **not** checked for real on your PC, or cannot be checked by paattu. Treat them as "should work", not "proven".
 
-- **`listen` on a real run.** Not yet. In run 115951 (and in 123731) the music player took the keyboard, so the numbers went to the player and only Enter (= skip) reached paattu: `run.json` has no ratings. paattu now says what it saved after each take and asks `Rate again?` when nothing was saved. The rating step inside `make`/`resume` is tested with real typed input (`tests\test_ratings_make.py`), but not yet in your PyCharm terminal with a real player.
+- **`listen` on a real run.** Not yet. No run has ratings in its `run.json`: not 115951, 220007 or 123731. In 115951 the music player took the keyboard, so the numbers went to the player and only Enter (= skip) reached paattu. paattu now says what it saved after each take and asks `Rate again?` when nothing was saved. The rating step inside `make`/`resume` is tested with real typed input (`tests\test_ratings_make.py`), but not yet in your PyCharm terminal with a real player.
 - **That `--clarity` really raises recall.** 115951 (with `--clarity`, new short-song lyrics) got 62 %, and 123731 (without, older crowded lyrics) 59 %. The lyrics differ, so this proves nothing. Compare the same brief with and without `--clarity`.
 - **That lenient recall matches what a listener hears.** Not measured against human ratings yet. Your `listen` ratings will show it over time.
-- **The new opening-line subtitle timing on other songs.** Checked on 115951 only.
+- **The new opening-line subtitle timing on other songs.** Checked on 115951 only. Run 220007 can't show it, because none of its lines were matched.
+- **How well ACE-Step sings English.** Run 220007 was made and picked, but no rating or listening note is saved, and whisper can't measure it. The Tamil accent is a risk we expect from the settings, not something measured.
+- **`deliver` for an English song.** Tested on a copy of run 220007: it works, and prints a harmless `missing: lyrics.ta.txt`. Nothing is recorded about sending it.
 - **The v0.2.1 beginner-safety features in a real order** (typed-Enter refusal, Tamil-name guesses, big run id, auto-open, pasted-prompt refusal). Tested with automatic tests and a scripted `new-brief` session, not yet used for a real customer.
 - **`batch` end to end** (several real briefs, worker started by `batch`, unattended generation). Tested with fake generators only.
 - **Colab and the HF Space with v0.2.** The notebook and the Space backend were not re-run after the v0.2 changes. The Space API can change at any time (`python -m paattu space-info`).
@@ -116,6 +132,7 @@ These are planned but **not built** yet.
 |---|---|---|---|
 | 1 | **Gradio UI (v0.3)** | A web page on your PC: brief form, lyrics editor with live QA, a player for each take with its scores, one-click pick and download. | Today's main pain is speed of *your* work: typing commands, opening files, listening to takes one by one. A UI helps every song, needs no new AI, and is low risk. |
 | 2 | **Better Tamil pronunciation (v0.4)**: LoRA fine-tune of ACE-Step 1.5 on Tamil, plus a Tamil G2P pass | Train a small LoRA add-on on licensed or self-recorded Tamil singing (kuthu, gaana, folk, devotional). G2P would rewrite lyrics into a spelling the model pronounces better. | Recall is the check that fails most (run 115951: 62 % and 49 %; before v0.2: 59 % and 36 %). It is the biggest quality gain, but it needs training data with clear rights and a bigger GPU (Colab or rented), so it comes after the UI. |
-| 3 | **Batch briefs from CSV** | One spreadsheet row per order → brief files → `batch`. (`batch` itself exists since v0.2.) | Useful once orders grow. |
-| 4 | **Multi-voice duets** | Male + female parts in one song. | Depends on what ACE-Step can do reliably. Needs prompt and lyrics-format work. |
+| 3 | **English songs (`language: english`)** | See [English songs](#english-songs) above. | A small change that makes the score, subtitles and preview useful for English orders. |
+| 4 | **Batch briefs from CSV** | One spreadsheet row per order → brief files → `batch`. (`batch` itself exists since v0.2.) | Useful once orders grow. |
+| 5 | **Multi-voice duets** | Male + female parts in one song. | Depends on what ACE-Step can do reliably. Needs prompt and lyrics-format work. |
 | idea | **Suno import** | Import audio from a **paid** Suno plan as takes, then score/master/video with paattu. | Only an idea. Suno free-tier audio can't be sold (see [10_LICENSING_AND_RULES.md](10_LICENSING_AND_RULES.md)), so it would need a clear check of plan terms. Today the generic `--import` already accepts a zip of audio files, after a `job.json` is written with `--backend colab`. |

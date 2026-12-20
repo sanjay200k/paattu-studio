@@ -7,7 +7,7 @@ brief.yaml ─► lyrics (LLM or manual paste) ─► lyrics QA ─► ACE-Step 
           ─► pick best ─► master (-14 LUFS) ─► final.wav / final.mp3 ─► watermarked preview ─► lyric videos ─► report.md
 ```
 
-**Full documentation: [docs/00_START_HERE.md](docs/00_START_HERE.md)**
+**New here? Start with [How it works: the big picture](docs/big_picture.md), then the [recipes](docs/recipes.md).** Full documentation: [docs/00_START_HERE.md](docs/00_START_HERE.md)
 
 ## Quick start (Windows, PowerShell)
 
@@ -35,6 +35,9 @@ The first-time install (Python 3.11, ffmpeg, the main `.venv`, the separate ACE-
 
 | doc | contents |
 |---|---|
+| [Big picture](docs/big_picture.md) | The whole program in plain words, with one diagram |
+| [Recipes](docs/recipes.md) | Copy-paste steps: Tamil song, English song, resume, play, deliver |
+| [Beginner mistakes](docs/beginner_mistakes.md) | What you see, why, and the fix |
 | [00 Start here](docs/00_START_HERE.md) | What it is, quick start, map of the docs |
 | [01 How it works](docs/01_HOW_IT_WORKS.md) | Every pipeline stage, run folder lifecycle, resume |
 | [02 Folders and files](docs/02_FOLDERS_AND_FILES.md) | Repo tree, run folder contents, what you may edit |
@@ -61,3 +64,5 @@ python -m pytest
 ```
 
 No GPU or network is needed.
+
+**English songs** work only as a workaround today (`language: tanglish`; the score says FAIL): see [recipe C](docs/recipes.md#c-make-an-english-song).

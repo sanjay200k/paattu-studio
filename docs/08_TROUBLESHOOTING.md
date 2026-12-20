@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Each problem is written as **Symptom → Cause → Fix**. The first ones are problems already hit on your PC.
+Each problem is written as **Symptom → Cause → Fix**. Most of them really happened on your PC.
 
 Before anything else, run:
 
@@ -14,91 +14,9 @@ Half of all problems show up there as `MISSING`.
 
 ---
 
-## Mistakes from the first real order
+## Beginner mistakes
 
-These six happened during the first real v0.2 song (run 115951, 18 Dec 2026). None of them breaks anything. Each has a quick fix, and v0.2.1 guards against most of them. The short version is the [golden rules](00_START_HERE.md#golden-rules).
-
-### Pasted YAML or lyrics into PowerShell
-
-**Symptom:** a wall of red errors right after pasting, one per line, for example:
-
-```
-The term 'recipient_name:' is not recognized as the name of a cmdlet, function, script file, or operable program.
-The term 'திவ்யா' is not recognized as the name of a cmdlet, function, script file, or operable program.
-Unable to find type [chorus].
-```
-
-**Cause:** the terminal runs every line you paste as a **command**. A brief (YAML) and lyrics are not commands. They belong in **files**.
-
-**Fix**
-1. Nothing was changed or saved. Ignore the errors (or type `cls` to clear the screen).
-2. Brief: run `python -m paattu new-brief`, or open `briefs\birthday-divya.yaml` in PyCharm, paste the YAML there and save with Ctrl+S.
-3. Lyrics: paste them into the run's `response.txt` (or `lyrics.ta.txt`) in PyCharm, save, then press the Enter key in the terminal where paattu is waiting.
-
-### Typed "Enter (happy)" as an answer in new-brief
-
-**Symptom:** you typed the word `Enter` (or `Enter (happy)`) at a question such as `Mood [happy]:`. In v0.2 the brief then said `mood: Enter (happy)`, and that text went into the lyrics prompt and the music caption.
-
-**Cause:** "Press Enter to accept the value in [brackets]" means the **Enter key** on the keyboard, not the word.
-
-**Fix**
-- v0.2.1 refuses it: `Press the Enter key, don't type it.` and asks the question again. Just press the key.
-- For a brief made before v0.2.1: open `briefs\<name>.yaml` in PyCharm, search for `Enter`, write the real value (`mood: happy`), save. If a run was already made from it, run `make` again with the fixed brief (a new run).
-
-### Opened response.txt from the wrong run folder
-
-**Symptom:** you pasted the lyrics and pressed Enter, but paattu still says:
-
-```
-response.txt has no lyrics yet (only # comment lines). Did you save it (Ctrl+S)? Is it the response.txt of THIS run?
-```
-
-**Cause:** there are several run folders (`123451`, `123731`, `115951`...), and each has its own `response.txt`. You pasted into an older run's file.
-
-**Fix**
-1. Look at the run id that paattu shows in big digits, for example `115951`.
-2. Open `runs\20261218-115951_birthday-divya\response.txt`, the folder with **that** number. Since v0.2.1, paattu opens the right file for you (`--open`, on by default), so use the window it opened.
-3. Paste, save with Ctrl+S, press the Enter key.
-4. Clean up the wrong file: in the other run's `response.txt`, delete everything below the `#` lines and save. Otherwise a later `resume` of that run would take these lyrics.
-
-### Ran commands from C:\Users\... in a new window
-
-**Symptom:** in a new PowerShell window:
-
-```
-PS C:\Users\sanja> .venv\Scripts\Activate.ps1
-The module '.venv' could not be loaded. For more information, run 'Import-Module .venv'.
-PS C:\Users\sanja> python -m paattu make briefs\birthday-divya.yaml
-...python.exe: No module named paattu
-```
-
-**Cause:** a new window starts in your home folder, `C:\Users\...`. paattu, `.venv` and `briefs\` are in the project folder on F:.
-
-**Fix:** look at the prompt. It must say `PS F:\AI automation\paattu-studio\Main_content>`. If it doesn't, type:
-
-```powershell
-cd "F:\AI automation\paattu-studio\Main_content"
-.venv\Scripts\Activate.ps1
-chcp 65001
-```
-
-More on this: ["No module named paattu"](#no-module-named-paattu).
-
-### Used the separate Windows PowerShell window instead of PyCharm's terminal
-
-**Symptom:** the window starts in `C:\Users\...`, the prompt has no `(.venv)`, Tamil shows as `????`, and you switch between windows to find files. The wrong `response.txt` gets opened more easily.
-
-**Cause:** the Windows PowerShell app knows nothing about the project. PyCharm's **Terminal** tab starts in the project folder, and PyCharm usually turns on the project's `.venv` there for you.
-
-**Fix:** close the separate window and use PyCharm: **View > Tool Windows > Terminal** (Alt+F12). Check that the prompt starts with `(.venv)` and ends with `Main_content>`. If `(.venv)` is missing, run `.venv\Scripts\Activate.ps1` once. Type `chcp 65001` for Tamil. Paths that paattu prints can be Ctrl+clicked to open.
-
-### Ratings not saved: the music player took the keyboard
-
-**Symptom:** you typed your ratings, but the "you" column stays `-`, `run.json` has no `ratings`, and `pick` says `No ratings yet`.
-
-**Cause:** each take opens in your music player, and the player window comes to the front. The numbers you type go to the player. The terminal only gets Enter, and Enter means "skip".
-
-**Fix:** after the player opens, **click back in the terminal window**, then type the number. After each take paattu now says `saved: take_01 clarity 4, overall 3` or `take_01 skipped (nothing typed)`. If nothing was saved it asks `Rate again?`: press Enter for yes. To rate an old run: `python -m paattu listen 115951`.
+The ten most common mistakes have their own page, with the exact fix for each: [Beginner mistakes](beginner_mistakes.md). For example: text pasted into the terminal, the wrong `response.txt`, ratings not saved, no `final\` folder. This page is for the more technical problems.
 
 ---
 
@@ -107,7 +25,7 @@ More on this: ["No module named paattu"](#no-module-named-paattu).
 **Symptom**
 
 ```
-PS C:\Users\sanja> python -m paattu doctor
+PS C:\Users\you> python -m paattu doctor
 C:\...\python.exe: No module named paattu
 ```
 
@@ -241,7 +159,7 @@ Lyrics QA FAILED
 
    (Edit `runs\<run>\brief.yaml` for the existing run.)
 2. Or make the lyrics use the same spelling as `tamil_name`.
-3. Then re-check: press `r` at the prompt, or run `python -m paattu resume 123731`.
+3. Then re-check: press `r` at the prompt, or run `python -m paattu resume RUN` (your run id).
 4. If you are sure the lyrics are right, answer `y` (yes-anyway) or add `--override-qa`. The report will say "QA overridden by user".
 
 ---
@@ -276,8 +194,8 @@ ERROR: Space call failed for take 1: ... Model not fully initialized ...
 3. Wait for the quota to reset (it refills over hours), or switch backend:
 
    ```powershell
-   python -m paattu resume 123731 --backend local
-   python -m paattu resume 123731 --backend colab
+   python -m paattu resume RUN --backend local
+   python -m paattu resume RUN --backend colab
    ```
 
 4. If the error is about arguments, the Space may have changed its API. Run `python -m paattu space-info` and compare with `data\acestep_space_map.yaml`.
@@ -329,13 +247,13 @@ ERROR: Package 'ace-step' requires a different Python: 3.13.x not in '<3.13,>=3.
 3. Make fewer, shorter takes:
 
    ```powershell
-   python -m paattu generate 123731 --takes 2
-   python -m paattu generate 123731 --takes 2 --steps 4
+   python -m paattu generate RUN --takes 2
+   python -m paattu generate RUN --takes 2 --steps 4
    ```
 
    And use `length: short` (60 s), not `full`, in the brief.
 4. Read the end of `runs\<run>\local_generate.log` for the real error.
-5. For full-length songs, use Colab (16 GB GPU): `python -m paattu resume 123731 --backend colab`.
+5. For full-length songs, use Colab (16 GB GPU): `python -m paattu resume RUN --backend colab`.
 
 **Related: silent takes / NaN**
 
@@ -344,25 +262,6 @@ Generation produced NaN or Inf latents ... float16
 ```
 
 This is float16 overflow on GPUs older than RTX 30xx. Keep the default (`PAATTU_DTYPE` unset or `auto`, which uses bfloat16). The generator also reloads once in float32 automatically. Set `PAATTU_DTYPE=float32` only if you have plenty of free RAM. (ACE-Step's own hint mentions `ACESTEP_DTYPE`, but nothing reads that variable.)
-
----
-
-## You typed a command at a listen rating prompt
-
-**Symptom**
-
-```
-  clarity 1-5: python -m paattu pick 123731 1
-  type a number from 1 to 5, or press Enter to skip
-  clarity 1-5:
-```
-
-**Cause:** `listen` (or `make` / `resume` after "Listen to the top takes and rate them now?") is still waiting for a rating. The text you typed is not run as a command. It is only checked as a rating, and it is not a number from 1 to 5.
-
-**Fix**
-1. Type a number from 1 to 5 and press Enter, or press Enter with nothing typed to skip this rating.
-2. To stop rating, press **Ctrl+C**. Ratings for the takes you already finished are saved in `run.json`.
-3. When you see the normal `PS F:\...>` prompt again, type your command there.
 
 ---
 
@@ -383,19 +282,6 @@ This is float16 overflow on GPUs older than RTX 30xx. Keep the default (`PAATTU_
 
 ---
 
-## The worker stopped by itself (idle auto-stop)
-
-**Symptom:** `python -m paattu server status` says `server: stopped`, although you started it earlier. The end of `model_cache\server\server.log` says `idle for 120 min: stopping to free memory`. Or the next `make` prints the model-loading lines again and takes about 7 minutes longer.
-
-**Cause:** this is normal. The worker stops by itself after **120 minutes without a job**, to give the 10 GB of RAM back. The time is printed by `server status` ("stops by itself after 120 idle minutes").
-
-**Fix**
-- Start it again: `python -m paattu server start --wait`.
-- For a long session with breaks: `python -m paattu server start --wait --idle-minutes 240`. `--idle-minutes 0` never stops by itself (then remember `server stop`).
-- Nothing is lost: without a worker, `make` and `generate` load the model themselves.
-
----
-
 ## The first job after a break is slow
 
 **Symptom:** the worker is running and the model is loaded, but the first take after a break takes 4 to 5 minutes (measured: 283 s) instead of about 1 minute (63 s). The next take is fast again.
@@ -405,23 +291,6 @@ This is float16 overflow on GPUs older than RTX 30xx. Keep the default (`PAATTU_
 **Fix**
 - Close other apps before you start the next song (see "RAM full" above). Then the worker's memory stays in RAM.
 - Accept the slower first take, or `server stop` and `server start --wait` again before a batch of songs (that takes about 6.5 minutes, so it is only worth it before several songs).
-
----
-
-## A secret (API key or token) was shown in a screenshot, chat or video
-
-**Symptom:** you shared a screenshot, a screen recording or a pasted log, and it showed your `.env` file, an API key (Gemini, Groq), or a Hugging Face token.
-
-**Cause:** `.env` holds secrets. Anyone who sees a key can use it, and your free quota or account with it.
-
-**Fix: rotate the key** (make a new one and delete the old one) at once:
-1. Gemini: https://aistudio.google.com/apikey → delete the old key → create a new one.
-2. Groq: https://console.groq.com/keys → delete the old key → create a new one.
-3. Hugging Face: https://huggingface.co/settings/tokens → **Invalidate and refresh** (or delete) the token → make a new **read** token.
-4. Put the new values in `.env`, for example `HF_TOKEN=<your token>`, and save.
-5. Run `python -m paattu doctor` to check that the new keys are found.
-
-To prevent it: never open `.env` while you share your screen or take screenshots. `doctor` does not print key values, so its output is safe to share. Never paste `.env` into a chat or an issue, and never commit it to git (it is in `.gitignore`).
 
 ---
 
@@ -471,7 +340,9 @@ Do the same for `acestep-venv`, `model_cache` or `tools` if they were added. If 
 | `gemini HTTP 400` / `401` / `groq HTTP 401` | Wrong or expired key. | Make a new key and update `.env`. |
 | `video skipped: could not download Noto Sans Tamil` | No internet on the first video. | Connect once, or put `NotoSansTamil-Regular.ttf` in `assets\fonts\`. |
 | Video text shows boxes | A broken or partial font download. | Delete `assets\fonts\*.ttf`. It downloads again on the next `pick`. |
-| `note: no lyric line matched the transcript` | Whisper heard too little to align the lines. | The video uses evenly spaced lines. Check it, or pick a clearer take. |
+| `note: no lyric line matched the transcript` | Whisper heard too little to align the lines. | The video uses evenly spaced lines. Check it, or pick a clearer take. For an **English song** this is normal (run 220007): another take won't help. |
+| `FAIL` with `0%` recall on an English song | Whisper always listens for Tamil. | Judge by ear. See [06_QUALITY_SCORING.md](06_QUALITY_SCORING.md#english-songs-always-say-fail). |
+| `video skipped: path is on mount 'F:', start on mount 'C:'` | The run folder is on another drive than the project. | Keep runs in the project's `runs\` folder. |
 | `demucs not installed - skipping stems` | Optional package missing. | `pip install -r requirements-gpu.txt` in `.venv`. |
 | `takes.zip belongs to run 'X', not 'Y'` | The zip was imported into the wrong run. | Run the command that the message prints. |
 | `takes.zip was made from an older job.json of this run` | `generate --backend colab` was run again (new seeds) after the Colab job. | Upload the current `job.json` to Colab and generate again. |
@@ -482,4 +353,4 @@ Do the same for `acestep-venv`, `model_cache` or `tools` if they were added. If 
 | `the worker stopped before finishing request ...` | The worker was stopped (`server stop --force`, idle timeout, crash) during a job. | `python -m paattu resume <run>` makes the missing takes. |
 | PC is slow while nothing is generating | The worker keeps about 10 GB of RAM while it runs. | `python -m paattu server stop`. It also stops by itself after 120 idle minutes. |
 | `FAIL (lenient: pass)` in `runs` | Strict recall < 70 % but lenient recall passes: the misses are sound-alike letters. | Listen (`python -m paattu listen <run>`); see [06_QUALITY_SCORING.md](06_QUALITY_SCORING.md). |
-| Whisper scoring is very slow | Whisper runs on the CPU (no torch CUDA in `.venv`). | Normal: about 1 to 2 minutes per minute of audio. Leave it running. |
+| Whisper scoring is very slow | Whisper runs on the CPU (no torch CUDA in `.venv`). | Normal: about 1 to 3 minutes per minute of audio. Leave it running. |

@@ -1,8 +1,8 @@
-# How it works
+# How it works, stage by stage
 
 This page follows one song from the brief to the finished files. Each stage says what it does, why it exists, which files it reads and writes, which Python module does the work, and what can go wrong.
 
-"RUN" below means the run folder, for example `runs\20261218-115951_birthday-divya\`. The real numbers on this page come from that run: your first song made from start to finish with v0.2, on 18 Dec 2026.
+"RUN" below means the run folder, for example `runs\20261218-115951_birthday-divya\`. The real numbers on this page come from that run: your first song made from start to finish with v0.2, on 18 Dec 2026. Where an English song behaves differently, the numbers come from run `20261219-220007_melody-dilshani` (19 Dec 2026). For a shorter, simpler view, read [the big picture](big_picture.md).
 
 ## The whole pipeline
 
@@ -107,6 +107,7 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
   - **CUDA out of memory** on the 4 GB card. The generator then tries, in order: fewer steps (8 → 4), a shorter take (×0.75), more offloading to the CPU, a smaller model. A take that still fails is skipped and the others carry on.
   - Silent takes (NaN): fixed by using bfloat16 on older GPUs. See [08_TROUBLESHOOTING.md](08_TROUBLESHOOTING.md).
   - HF Space quota used up, or Colab disconnects.
+- **English songs:** the caption always says "tamil vocals, tamil lyrics", and the job always says `"vocal_language": "ta"`. Run 220007 was sent this way, with English lyrics. So the singer may have a Tamil accent.
 
 ## Stage 4: scoring
 
@@ -119,6 +120,7 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
 - **Output:** `transcripts\<hash>_<size>.json` (what whisper heard, word by word, with times; named after the audio's hash so a new take is always transcribed again), `scores.csv`, `scores.json`, `report.md` (pre-master version), and the verdict in `run.json`.
 - **Module:** `paattu/score.py` (whisper and the maths), `paattu/audio.py` (loudness, peak, silence through ffmpeg).
 - **What can go wrong:** low recall even when the singing sounds fine. Whisper is not perfect on sung Tamil. Details and fixes are in [06_QUALITY_SCORING.md](06_QUALITY_SCORING.md).
+- **English songs:** whisper is told to listen for Tamil, so recall is about 0 % (run 220007: 0 % for both takes). See [English songs always say FAIL](06_QUALITY_SCORING.md#english-songs-always-say-fail).
 
 ## Stage 5: pick
 
@@ -141,7 +143,7 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
 
 ## Stage 7: preview
 
-- **What it does:** cuts a 20-second sample starting at the **first chorus** (found from whisper's word times; about a quarter of the way into the song if the chorus is not found). In run 115951 the preview starts at 31.4 s of `final.mp3`, and whisper heard the first chorus word (திவ்யா) at 31.6 s: the preview starts right on the chorus. It adds a beep (or your own voice tag, if `templates\voice_tag.wav` exists) every 6 seconds and saves it as a low-quality 96 kbps MP3.
+- **What it does:** cuts a 20-second sample starting at the **first chorus** (found from whisper's word times; about a quarter of the way into the song if the chorus is not found). In run 115951 the preview starts at 31.4 s of `final.mp3`, and whisper heard the first chorus word (திவ்யா) at 31.6 s: the preview starts right on the chorus. In the English run 220007 no line was matched, so it started 25 % into the song. It adds a beep (or your own voice tag, if `templates\voice_tag.wav` exists) every 6 seconds and saves it as a low-quality 96 kbps MP3.
 - **Why:** you can send it to the customer before payment without giving away the full song.
 - **Output:** `final\preview.mp3`.
 - **Module:** `paattu/preview.py` (`make_preview`).
@@ -151,6 +153,7 @@ All fields are explained in [05_BRIEFS_PRESETS_LYRICS.md](05_BRIEFS_PRESETS_LYRI
 - **What it does:** makes two MP4 videos with the lyrics shown in time with the singing: 1080×1920 (tall) and 1920×1080 (wide). The Tamil line is shown large, with the Tanglish line under it. The background is a plain dark purple, or your picture with `--background`.
 - **How the timing works:** whisper's word times from stage 4 are matched to the lyric lines with fuzzy matching (text that is "close enough"). Each line appears 0.15 s before it is sung. Lines that can't be matched are spread evenly in the gaps. Unmatched lines at the **start** are placed just before the first matched line, one typical line length each (since v0.2.1), so they don't appear during the instrumental intro.
 - **Real check (run 115951):** whisper heard nothing in the first 26 s, so verse lines 1 to 3 were not matched. Before the v0.2.1 fix, line 1 appeared at 0.35 s, during the intro. Now it appears at 9.9 s, and line 3 at 20.9 s (whisper heard line 3 at about 22.6 s). From verse line 4 to the end, the lines match whisper's times. Only the last line appears about 1.4 s late. Watch the video once before you send it.
+- **English songs (run 220007):** no line was matched at all, so all 10 lines are spread evenly, about 5.4 s each, from 1.85 s to the end. They are not in time with the singing.
 - **Output:** `final\video_9x16.mp4`, `final\video_16x9.mp4`, the subtitle files `final\lyrics_9x16.ass` and `final\lyrics_16x9.ass`, and `lyric_timing.json` (when each line appears).
 - **Module:** `paattu/video.py` (`render_videos`). The Noto Sans Tamil font is downloaded to `assets\fonts\` the first time.
 - **What can go wrong:** text shows as boxes (font download failed). If the video fails, the song is still finished: you get a yellow `video skipped: ...` line. Use `--no-video` to skip videos on purpose.

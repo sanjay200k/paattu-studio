@@ -9,9 +9,9 @@ A brief is a YAML file in `briefs\`. YAML rules you need:
 - a list is lines starting with `- `, or `["a", "b", "c"]` on one line;
 - `#` starts a comment.
 
-Save the file as **UTF-8** (PyCharm and Notepad on Windows 11 do this by default), or the Tamil letters break.
+Save the file as **UTF-8** (PyCharm and Notepad on Windows 10 and 11 do this by default), or the Tamil letters break.
 
-**A brief is a file, not a command.** Write or edit it in PyCharm (or let `new-brief` write it). Never paste YAML into the terminal: PowerShell tries to run each line as a command and prints errors such as `The term 'recipient_name:' is not recognized as the name of a cmdlet`.
+**A brief is a file, not a command.** Write or edit it in PyCharm (or let `new-brief` write it). Never paste YAML into the terminal: PowerShell tries to run each line as a command and prints errors such as `The term 'recipient_name:' is not recognized as the name of a cmdlet`. The only safe way is the here-string block in [recipe C](recipes.md#c-make-an-english-song).
 
 ### Every field
 
@@ -40,9 +40,35 @@ Save the file as **UTF-8** (PyCharm and Notepad on Windows 11 do this by default
 | `tanglish` | the Tanglish lyrics | Tanglish only |
 | `both` | takes alternate: take 1 Tamil script, take 2 Tanglish, take 3 Tamil... | Tamil, with Tanglish underneath |
 
-You always get both lyric files when the LLM writes both. In your real run, the Tamil-script take had 59 % recall and the Tanglish take 36 %, so **`tamil` is the default since v0.2** (in `new-brief` and the example briefs too). `both` still works if you want to compare: look at the `script` column in `scores.csv`.
+You always get both lyric files when the LLM writes both. In run 123731 (before v0.2), the Tamil-script take had 59 % recall and the Tanglish take 36 %, so **`tamil` is the default since v0.2** (in `new-brief` and the example briefs too). `both` still works if you want to compare: look at the `script` column in `scores.csv`.
 
 A run with only Tanglish lyrics works too: it is scored by comparing the Tanglish with the transcript in Latin letters, and its videos show the Tanglish lines.
+
+### English lyrics
+
+There is no `language: english` yet. For English lyrics, use `language: tanglish`: it means "sing the lyrics in English letters". This is your real brief `briefs\melody-dilshani.yaml` (run 220007):
+
+```yaml
+recipient_name: Dilshani
+pronunciation: dil-SHA-nee
+occasion: friendship dedication
+relationship: friend
+memories:
+  - Sri Lankan island girl
+  - always smiling
+  - best friend
+mood: happy
+preset: melody
+language: tanglish
+length: short
+vocal: female
+bpm: 105
+```
+
+- The `melody` preset normally has 88 bpm. This brief sets 105, so the song is faster.
+- Don't send `prompt.txt` to the chatbot as it is. It asks for Tamil and Tanglish.
+- The check (QA) works for English letters: section tags, the name twice in the chorus, banned phrases, long lines. Run 220007 passed with two harmless warnings.
+- The score, the preview start and the subtitle times do **not** work for English. Steps and limits: [recipe C](recipes.md#c-make-an-english-song).
 
 ### Example: a vocal song (your `briefs\example_birthday.yaml`)
 
@@ -218,7 +244,7 @@ You can always write or change the lyrics by hand. There are two places:
 
 ### Formats accepted in `response.txt`
 
-Lines that start with `#` are ignored, so leave the example comments in place and paste **below** them. Code fences (```` ``` ````) around the reply are removed too.
+Lines that start with `#` are ignored, so leave the example comments in place and paste **below** them, on a new line. If `[intro]` sticks to the last comment line (`#[intro]`, as in run 220007), it is ignored too. That is harmless: paattu adds the intro by itself. Code fences (```` ``` ````) around the reply are removed too.
 
 **Format 1: JSON** (this is what the prompt asks the chatbot for):
 

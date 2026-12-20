@@ -1,6 +1,6 @@
 # Code guide
 
-This page is for reading and changing the code. All program code is in `paattu\` (about 3,500 lines). The ACE-Step generator is `notebooks\colab_generate.py`.
+This page is for reading and changing the code. All program code is in `paattu\` (about 5,100 lines). The ACE-Step generator is `notebooks\colab_generate.py`.
 
 ## The big picture
 
@@ -112,7 +112,7 @@ Makes `python -m paattu` work. It calls `config.setup_console()` (UTF-8 output) 
 | `open_run(ref)` | Finds a run by path, name, or unique part of the name. |
 | `Run.missing_takes()` | Take numbers in `job.json` that have no wav yet (resume makes only these). |
 | `Run.archive_outputs(replace)` | Moves takes, transcripts, scores, report, `lyric_timing.json` and `final\` to `archive\<time>\` (or deletes them), and clears `verdict`/`ratings`/`picked` from `run.json`. |
-| `quote_path(p)`, `short_ref(run)` | Paths quoted when they contain spaces; the shortest unique id (`123731`) for "Next:" hints. |
+| `quote_path(p)`, `short_ref(run)` | Paths quoted when they contain spaces; the shortest unique id (`115951`) for "Next:" hints. |
 | `list_runs()`, `latest_run()` | Sorted by folder name (= by time). |
 
 ### `lyrics.py`: lyrics
@@ -340,7 +340,7 @@ Useful flags for testing the script by hand (in the ACE-Step venv): `--probe` (h
 ## Tests
 
 ```powershell
-python -m pytest                  # all tests, about 40 s
+python -m pytest                  # all tests, about 1 minute
 python -m pytest tests\test_lyrics_qa.py        # one file
 python -m pytest -k name                         # tests whose name contains "name"
 python -m pytest -x                              # stop at the first failure
@@ -367,8 +367,10 @@ No GPU, no internet, no ACE-Step and no API keys are needed. LLM calls, the Spac
 | `test_m3_tamil.py` | Tamil default, short-song prompt and QA warnings, `--bpm`/`--clarity`, lenient matching (with the docs/06 transcript), `listen` ratings and ranking, chorus-start preview. |
 | `test_m4_speed.py` | Worker loop with a fake engine (model reuse, reload, cancel, stop, idle timeout, bad requests), client liveness, LocalBackend routing, `batch`, ETA maths. |
 | `test_v021.py` | v0.2.1: typed "Enter" refused, Tamil name guesses, த for an initial D, big run id, pasted prompt / terminal text refused, `--open`, `deliver` folder and messages, play summary, the real bpm in the report, subtitle timing of unmatched opening lines (with the times of run 115951). |
+| `test_ratings_make.py` | The rating step inside `make`: typed ratings are saved, and `Rate again?` when nothing was saved. |
 | `test_docs.py` | docs/03's option reference matches `--help`. |
-| `test_docs_pdf.py` | Links between docs become anchors; `build_docs_pdf.py` writes a non-empty PDF and HTML with drawn diagrams (skipped without Edge or Chrome). |
+| `test_docs_commands.py` | Every command, option, file path and link written in the docs really exists; the version number is current. |
+| `test_docs_pdf.py` | The beginner chapters come first. Links between docs become anchors; `build_docs_pdf.py` writes a non-empty PDF and HTML with drawn diagrams (skipped without Edge or Chrome). |
 
 ---
 
@@ -450,9 +452,22 @@ Example: `python -m paattu takes RUN`, to list the takes of a run with their see
    - The docstring becomes the help text.
    - `typer.Argument` = a required value, `typer.Option` = a `--flag`.
    - Use `_fail()` for errors and `console.print()` for output.
-2. Check it: `python -m paattu --help` and `python -m paattu takes --help`, then `python -m paattu takes 123731`.
+2. Check it: `python -m paattu --help` and `python -m paattu takes --help`, then `python -m paattu takes 115951`.
 3. Add a test, for example in `tests\test_cli.py`, using `typer.testing.CliRunner` like the existing tests.
 4. Document it in [03_COMMANDS.md](03_COMMANDS.md).
+
+### Where Tamil is fixed in the code
+
+English songs need changes in these places (planned, see [11_ROADMAP.md](11_ROADMAP.md#english-songs)):
+
+| place | what is fixed today |
+|---|---|
+| `generate.py`, `caption_for` | adds "tamil vocals, tamil lyrics" |
+| `generate.py`, `build_job` | sends `vocal_language` = `ta` |
+| `score.py`, `transcribe` | whisper's `language` is `ta` |
+| `score.py`, `score_run` | lyrics in English letters are compared with a romanised Tamil transcript |
+| `lyrics.py`, `build_prompt` | asks for Tamil and Tanglish |
+| `brief.py`, `Language` | allows `tamil`, `tanglish` and `both` only |
 
 ### After changing the docs
 
@@ -463,7 +478,7 @@ python scripts\gen_command_docs.py     # only if a --help text changed
 python scripts\build_docs_pdf.py       # rebuilds docs\paattu-studio-guide.pdf and .html
 ```
 
-`build_docs_pdf.py` needs Microsoft Edge (or Chrome) and the packages `websocket-client` and `pypdf` (both in `requirements.txt`). It takes about 15 seconds.
+`build_docs_pdf.py` needs Microsoft Edge (or Chrome) and the packages `websocket-client` and `pypdf` (both in `requirements.txt`). It first runs all the tests, so it takes about two minutes. With `--no-tests` (a quick draft) it takes less than one. The three beginner chapters are listed in `FRONT_DOCS` in the script; the numbered docs are found by their names.
 
 ### After changing `notebooks\colab_generate.py`
 

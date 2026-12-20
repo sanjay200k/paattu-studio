@@ -35,7 +35,7 @@ The lyrics have 37 words. 23 of them were found, so recall is 23 ÷ 37 = 62 %:
 - **10 of the 14 missed words are in verse lines 1 to 3.** Whisper's transcript starts at 26 s, with the last word of verse line 3. It wrote nothing for the first lines of the verse.
 - `ஹேப்பி பர்த்டே` came out as `எப்பி பற்று` (English words are hard for whisper), `நூறாண்டு` was not heard, and `எங்க` came out as `ஏன்`.
 
-#### Strict and lenient recall#### Strict and lenient recall
+#### Strict and lenient recall
 
 Singers and whisper often swap letters that sound alike. paattu therefore measures recall twice:
 
@@ -227,7 +227,7 @@ Your first real v0.2 song (run 115951) is the textbook case: **FAIL** on the bar
 
 So recall measures "how well whisper understood it", which is lower than "how well a Tamil listener understands it". The bar is **not changed**: 70 % strict stays the line, because a take above it is almost always clear. A take below it is not automatically bad.
 
-**Your ratings decide.** The score ranks; your ears choose. Rate every run with `python -m paattu listen RUN` (clarity and overall, 1 to 5). Rated takes rank first, and your rating is saved in `run.json` next to the verdict. Run 115951 has no ratings yet (`"rating": null`): the music player took the keyboard during `make`, so only Enter (= skip) reached paattu. Click back in the terminal before you type. Rate it, so the record shows why a FAIL was delivered.
+**Your ratings decide.** The score ranks; your ears choose. Rate every run with `python -m paattu listen RUN` (clarity and overall, 1 to 5). Rated takes rank first, and your rating is saved in `run.json` next to the verdict. Neither 115951 nor 220007 has ratings yet (`"rating": null`). In 115951 the music player took the keyboard during `make`, so only Enter (= skip) reached paattu. Click back in the terminal before you type. Rate it, so the record shows why a FAIL was delivered.
 
 **When to trust your ears over the score:**
 
@@ -246,11 +246,35 @@ To see which words whisper missed, compare `lyrics.ta.txt` with the `text` in `t
 
 ---
 
+## English songs always say FAIL
+
+Your English song (run 220007, 19 Dec 2026) got this result:
+
+| take | score | recall strict | recall lenient | name | other checks |
+|---|---|---|---|---|---|
+| take_01 (picked) | 49.8 | 0 % | 0 % | no | after mastering: -13.96 LUFS, -1.50 dBTP, no gaps |
+| take_02 | 48.8 | 0 % | 0 % | no | no gaps |
+
+**Why 0 %?** paattu tells whisper that the language is Tamil. Whisper then tries to write English singing in Tamil letters. For take_01 it wrote only `um um um` and one Tamil word again and again. For take_02 it did hear the name, but as two words (`டில் ஷானி`), so the name check still said no.
+
+**Why about 50 points?** Recall (35) and name (15) give 0. The other parts, worth 50 points, are almost full. So about 50 is the most an English song gets when whisper hears nothing.
+
+**What it means for you:**
+
+- The score can't tell you which English take is better. The two takes differ by one point, and only because of loudness.
+- The sound checks (loudness, clipping, silence) are still correct. Trust them.
+- Listen to every take, and choose by ear. Ask someone else too: "can you understand the words?"
+- `--clarity` and new takes will not turn this FAIL into a PASS.
+
+A fix is planned, not built: [Roadmap: English songs](11_ROADMAP.md#english-songs).
+
+---
+
 ## What to do when a check fails
 
 ### Recall below 70 %
 
-This is the most common failure, and the hardest.
+This is the most common failure, and the hardest. (These steps are for Tamil songs. For English, see [English songs always say FAIL](#english-songs-always-say-fail).)
 
 1. **Listen first.** Whisper is not great at sung Tamil. If the words sound clear to you and a Tamil speaker, the song may be fine to deliver. See [FAIL but sounds good](#fail-but-sounds-good). Rate it with `listen`, so the reason is saved.
 2. **Look at lenient recall.** If the report says "Would pass with lenient matching", the misses are mostly sound-alike letters (ள/ழ/ல, ண/ந/ன, ற/ர, long/short vowels). Listen with `python -m paattu listen 115951`.

@@ -6,7 +6,7 @@ Every command has the form:
 python -m paattu <command> [arguments] [--options]
 ```
 
-Run them from `F:\AI automation\paattu-studio\Main_content` with the `.venv` turned on (see [00_START_HERE.md](00_START_HERE.md)). `python -m paattu --help` lists the commands, and `python -m paattu <command> --help` shows the options of one command. The [option reference](#option-reference-generated-from---help) at the end of this page is generated from `--help` of the real program by `python scripts/gen_command_docs.py`, so it is always exact.
+Run them from `F:\AI automation\paattu-studio\Main_content` with the `.venv` turned on (see [00_START_HERE.md](00_START_HERE.md)). For ready-made steps, use the [recipes](recipes.md). `python -m paattu --help` lists the commands, and `python -m paattu <command> --help` shows the options of one command. The [option reference](#option-reference-generated-from---help) at the end of this page is generated from `--help` of the real program by `python scripts/gen_command_docs.py`, so it is always exact.
 
 There are 17 commands (`server` has three sub-commands):
 
@@ -34,9 +34,9 @@ There are 17 commands (`server` has three sub-commands):
 
 Many commands take a `RUN` argument. You can give:
 
-- the full path: `"F:\AI automation\paattu-studio\Main_content\runs\20261216-123731_birthday-priya"` (quotes needed because of the space);
-- the folder name: `20261216-123731_birthday-priya`;
-- **any part of the name that matches only one run**: `123731`.
+- the full path: `"F:\AI automation\paattu-studio\Main_content\runs\20261218-115951_birthday-divya"` (quotes needed because of the space);
+- the folder name: `20261218-115951_birthday-divya`;
+- **any part of the name that matches only one run**: `115951`.
 
 Careful: `priya` does **not** work on your PC right now, because three runs contain "priya":
 
@@ -45,7 +45,7 @@ ERROR: run 'priya' not found; ambiguous: ['20261216-114311_birthday-priya', '202
 '20261216-123731_birthday-priya']
 ```
 
-Use the time part (`123731`), which is unique. Your first real v0.2 song is `115951` (`20261218-115951_birthday-divya`); most examples on this page use it.
+Use the time part, such as `123731`, which is unique. `RUN` in an example means: type your own run id here. Be careful with `generate` on a finished song: it makes new takes, and moves the old takes and `final\` to the `archive\` folder of the run. Your first real v0.2 song is `115951` (`20261218-115951_birthday-divya`); most examples on this page use it. Your English song is `220007`.
 
 ---
 
@@ -293,9 +293,9 @@ The "Next:" hints use the run's short id, so you can copy them as they are. The 
 python -m paattu generate 115951 --takes 2 --clarity               # 110 bpm preset -> 99 bpm
 python -m paattu generate 115951 --takes 2 --bpm 100
 python -m paattu generate 115951 --takes 2 --seed 1910755937     # same seeds as before
-python -m paattu generate 123731 --backend hf_space --takes 2
-python -m paattu generate 123731 --backend colab                 # only writes job.json
-python -m paattu generate 123731 --import takes.zip              # after Colab
+python -m paattu generate RUN --backend hf_space --takes 2
+python -m paattu generate RUN --backend colab                 # only writes job.json
+python -m paattu generate RUN --import takes.zip              # after Colab
 ```
 
 **Example output (your real run 115951, inside `make --takes 2 --clarity`, worker warm, shortened):**
@@ -378,7 +378,9 @@ Next: python -m paattu listen 115951  or  python -m paattu pick 115951 1
 - `lenient` forgives sound-alike letters. It is used for ranking only.
 - A `you` column appears after `#` once you rated takes with `listen`.
 
-Both say FAIL because strict recall is below 70 %, yet the song sounds good by ear. What that means and what to do is in [FAIL but sounds good](06_QUALITY_SCORING.md#fail-but-sounds-good). (Before v0.2, run 115951 had 59 % and 36 %.) On CPU, whisper takes about 1 to 2 minutes per minute of audio.
+Both say FAIL because strict recall is below 70 %, yet the song sounds good by ear. What that means and what to do is in [FAIL but sounds good](06_QUALITY_SCORING.md#fail-but-sounds-good). (Before v0.2, run 123731 had 59 % and 36 %.) On CPU, whisper takes about 1 to 3 minutes per minute of audio.
+
+**An English song** (run 220007) shows `0%` recall and `no` for the name, with scores of 49.8 and 48.8. That says nothing about the singing: see [English songs always say FAIL](06_QUALITY_SCORING.md#english-songs-always-say-fail).
 
 **Common problems:**
 
@@ -437,7 +439,7 @@ At the `clarity 1-5:` and `overall 1-5:` prompts, type **only a number** from 1 
 
 **What it does:** masters the take you choose (trim, fades, -14 LUFS), writes `final.wav` and `final.mp3`, makes `preview.mp3` (20 s, starting at the **first chorus**, found from whisper's word times; 25 % into the song if the chorus is not found), copies the lyrics, renders the two lyric videos, and rewrites `report.md` with the final PASS/FAIL.
 
-**When:** after `score`, once you have listened to the takes.
+**When:** after `score`, once you have listened to the takes. Also when a run has no `final\` folder, because the pick step never ran.
 
 **Arguments and options:**
 
@@ -479,7 +481,17 @@ When it sounds right: python -m paattu deliver 115951
 
 FAIL here is only the 62 % recall. Loudness, peak, name and silence all pass (see [report](#report)). The song is 57.3 s because mastering cut the silence at the start and end. Play the three files, then run `deliver`.
 
-If the chorus is not found, the preview line says `preview.mp3 (starts 25% in; chorus not found)`.
+**Your English song (run 220007).** Whisper could not match any line, so `pick 220007 1` prints this. The song is finished all the same:
+
+```
+  + final.wav, final.mp3
+  + preview.mp3 (starts 25% in; chorus not found)
+note: no lyric line matched the transcript; lines are spread evenly
+  + video_9x16.mp4
+  + video_16x9.mp4
+
+Final: -14.0 LUFS, -1.5 dBTP, 56.0 s -> FAIL
+```
 
 **Common problems:**
 
@@ -564,7 +576,7 @@ Resell panna koodaadhu, vera yaarukkum vikka koodaadhu.
 Kettu paathutu eppadi irukkunu sollunga. Romba thanks! 🙏
 ```
 
-Edit the messages in PyCharm before sending if you like (add your price, UPI id or name). paattu never adds prices or payment details.
+Edit the messages in PyCharm before sending if you like (add your price, UPI id or name). paattu never adds prices or payment details. The messages are always in Tanglish, also for an English song: write your own for a customer who doesn't speak Tamil.
 
 **Common problems:**
 
@@ -572,6 +584,7 @@ Edit the messages in PyCharm before sending if you like (add your price, UPI id 
 |---|---|
 | `ERROR: no ...\final\final.mp3: pick a take first` | Run `python -m paattu pick RUN N` first. |
 | `missing: video_16x9.mp4 (re-run pick to make it)` | The videos were skipped when you picked (video turned off, or a video error). Run `pick` again with videos on, then `deliver`. |
+| `missing: lyrics.ta.txt (re-run pick to make it)` | Normal for a song with no Tamil lyrics, such as an English one. Ignore it: `lyrics.tanglish.txt` is in the folder. |
 
 ---
 
@@ -664,18 +677,19 @@ If some takes of the run are missing (a take failed or you stopped the batch), `
 **Examples:**
 
 ```powershell
-python -m paattu resume 123731                         # your real run: goes straight to pick
-python -m paattu resume 123731 --yes                   # auto-pick the best take
-python -m paattu resume 123731 --override-qa           # QA errors, continue anyway
-python -m paattu resume 123731 --backend colab         # write job.json for Colab, then stop
-python -m paattu resume 123731 --import takes.zip      # after Colab; also looks in Downloads
+python -m paattu resume RUN                         # a scored run: goes straight to rating and pick
+python -m paattu resume RUN --yes                   # auto-pick the best take
+python -m paattu resume RUN --override-qa           # QA errors, continue anyway
+python -m paattu resume RUN --backend colab         # write job.json for Colab, then stop
+python -m paattu resume RUN --import takes.zip      # after Colab; also looks in Downloads
 ```
 
-**Example output (your real run):**
+**Example output** (run 123731, from before v0.2, which was scored but never picked):
 
 ```
 Run F:\AI automation\paattu-studio\Main_content\runs\20261216-123731_birthday-priya; done: lyrics, approved, generate, score
 Scores already in scores.json
+Listen to the top takes and rate them now? (rated takes rank first) [Y/n]:
 ──────────── Top 3 ────────────
 ...table...
 Pick take number [1]:
@@ -861,13 +875,14 @@ Next stage: lyrics. Continue with: python -m paattu resume 123451
 python -m paattu runs
 ```
 
-**Example output (your PC, 18 Dec 2026):**
+**Example output (your PC, 20 Dec 2026):**
 
 ```
                                      recent runs
 ┌─────────────────────────────────────────────────────┬─────────┬───────────────────┐
 │ run                                                 │ stage   │ result            │
 ├─────────────────────────────────────────────────────┼─────────┼───────────────────┤
+│ 20261219-220007_melody-dilshani                     │ pick    │ FAIL              │
 │ 20261218-115951_birthday-divya                      │ pick    │ FAIL              │
 │ 20261216-123731_birthday-priya                      │ score   │ FAIL (pre-master) │
 │ 20261216-123451_birthday-priya                      │ created │ -                 │

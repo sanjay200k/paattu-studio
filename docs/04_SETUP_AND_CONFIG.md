@@ -1,6 +1,6 @@
 # Setup and configuration
 
-This page installs everything from zero on Windows 11 with PowerShell, explains every `.env` setting, and compares the four ways to get music.
+This page installs everything from zero on Windows 10 or 11 with PowerShell, explains every `.env` setting, and compares the four ways to get music.
 
 ## Why there are two Python environments
 
@@ -10,7 +10,7 @@ paattu uses **two** venvs:
 
 | venv | where | what is in it | size |
 |---|---|---|---|
-| `.venv` | `Main_content\.venv` | paattu's small packages: typer, rich, pydantic, faster-whisper, pyloudnorm... | about 300 MB |
+| `.venv` | `Main_content\.venv` | paattu's small packages: typer, rich, pydantic, faster-whisper, pyloudnorm... | about 650 MB |
 | `acestep-venv` | `F:\AI automation\paattu-studio\acestep-venv` | ACE-Step 1.5, torch 2.7.1 with CUDA 12.8, gradio... | about 6 GB |
 
 **Why separate?** ACE-Step needs exact versions of torch, numpy, gradio and typer that clash with paattu's. Keeping them apart means a pip install in one can never break the other. paattu talks to ACE-Step by starting a separate process (see [07_CODE_GUIDE.md](07_CODE_GUIDE.md)).
@@ -156,6 +156,8 @@ Measured on your PC (instrumental, 8 steps, other apps closed):
 | `local-test --duration 30` (17 Dec 2026) | 393 s | **135 s** | 556 s | 3.47 GB |
 | `local-test --duration 60` (17 Dec 2026, straight after) | 333 s | **132 s** | 502 s | 3.50 GB |
 | your real song run 123731 (16 Dec, 2 × 60 s with vocals, browser open) | 407 s | 629 s, 383 s | 24 min | 3.7 GB |
+| run 115951 (18 Dec, 2 × 60 s, warm worker) | none | 292 s, 137 s | 7.2 min | 3.7 GB |
+| run 220007 (19 Dec, 2 × 60 s, warm worker) | none | 72 s, 448 s | 8.7 min | 3.7 GB |
 
 **Why the first run was so much slower:** three one-time or avoidable costs, not the GPU itself.
 
@@ -173,7 +175,7 @@ Song length matters little on this PC (30 s and 60 s took the same time): moving
 pip install -r requirements-gpu.txt
 ```
 
-(The comments at the top of `requirements-gpu.txt` are older instructions that install ACE-Step into `.venv`. **Ignore them**: ACE-Step lives in its own venv now. Only the `demucs==4.0.1` line matters.)
+ACE-Step does **not** belong in `.venv`. It lives in its own venv (step 5).
 
 ### Step 9: run the tests
 
@@ -216,7 +218,7 @@ Expected: `{{TEST_COUNT}}` (the count when this guide was built), or more after 
 | `HF_TOKEN` | empty | Your Hugging Face access token (a "read" token from https://huggingface.co/settings/tokens). It gives you more free GPU time on the Space. | Set it if you ever use `hf_space`. **Secret.** |
 | `PAATTU_DTYPE` | `auto` | Number format for the local model: `auto`, `float32`, `float16`, `bfloat16`. `auto` = bfloat16 on older GPUs like the GTX 1650. | Only if takes come out silent (NaN) and you have enough RAM for `float32`. |
 
-### Scoring and output (optional, not in `.env.example`)
+### Scoring and output (optional)
 
 | setting | default | what it changes |
 |---|---|---|
@@ -254,13 +256,13 @@ A **backend** is the place where ACE-Step actually runs.
 - **How:** paattu only writes `job.json`. You run the notebook in Colab yourself, download `takes.zip`, and import it.
 - **Model:** `acestep-v15-xl-turbo`, falling back to the 2B turbo if it doesn't fit.
 - **Steps:**
-  1. `python -m paattu resume 123731 --backend colab` (this writes `runs\...\job.json`).
+  1. `python -m paattu resume RUN --backend colab` (this writes `runs\...\job.json`).
   2. Open https://colab.research.google.com → **File → Upload notebook** → `notebooks\acestep_colab.ipynb`.
   3. **Runtime → Change runtime type → T4 GPU → Save.**
   4. Optional: set `USE_DRIVE = True` in cell 2, so the weights are kept on your Google Drive for next time.
   5. **Runtime → Run all.** Cell 4 shows a **Choose files** button: pick the run's `job.json`.
   6. When cell 7 downloads `takes.zip`, go back to your PC:
-     `python -m paattu resume 123731 --import takes.zip`
+     `python -m paattu resume RUN --import takes.zip`
      (It looks in the current folder and in Downloads, including renamed copies like `takes (1).zip`.)
 - **Which code runs:** the notebook downloads `colab_generate.py` from GitHub (branch `main`). If GitHub can't be reached, it uses the copy inside the notebook. So push your code changes to `main` before you use Colab.
 - **Limits:** about 12 hours per session at most, a disconnect after about 90 minutes idle, a daily GPU quota that changes, and a limit on sessions open at once. Everything in `/content` is lost when the session ends, so download `takes.zip` straight away. The first run downloads 10 to 20 GB of weights.
@@ -291,7 +293,7 @@ A **backend** is the place where ACE-Step actually runs.
 |---|---|---|---|---|
 | cost | free | free (with limits) | free (with limits) | free |
 | model | 2B turbo | XL turbo (4B) | XL turbo (falls back to 2B) | whatever made the audio |
-| speed per 60 s take | 1–5 min with the worker warm (GTX 1650) | a few minutes, including the queue | about 70 s after setup | – |
+| speed per 60 s take | usually 1–5 min with the worker warm (GTX 1650); 7.5 min once | a few minutes, including the queue | about 70 s after setup | – |
 | daily limit | none | very small without a token | changes daily | none |
 | needs internet | only the first download | yes | yes | no |
 | hands-on work | none | none | upload/download by hand | prepare the zip |

@@ -5,7 +5,8 @@
     python scripts\\build_docs_pdf.py --edge "C:\\...\\chrome.exe"   # another Chromium browser
 
 How it works (free tools only):
-1. docs/00..11 Markdown (+ docs/cheat_sheet.md, the page after the cover) -> HTML with markdown-it-py.
+1. The beginner chapters (FRONT_DOCS) and docs/00..11 Markdown (+ docs/cheat_sheet.md, the page after
+   the cover) -> HTML with markdown-it-py.
    Links between the docs become links inside the one file. The generated option reference at the
    end of docs/03 moves to Appendix A, which holds the real `--help` of every command.
    {{TEST_COUNT}} becomes the real result of `python -m pytest` (run by this script).
@@ -52,6 +53,8 @@ TITLE = "paattu-studio - Complete Guide"
 DESCRIPTION = "Make custom Tamil songs on your own PC: brief, lyrics, music, finished song, preview and videos."
 CHEAT_SHEET = DOCS / "cheat_sheet.md"
 GLOSSARY = DOCS / "09_GLOSSARY.md"
+# beginner chapters, printed before 00 (prefixes from prefix_of() must stay unique: dbi, dre, dbe)
+FRONT_DOCS = ["big_picture.md", "recipes.md", "beginner_mistakes.md"]
 HELP_WIDTH = "88"  # columns of the --help boxes in the appendix (fits A4 at 8.5 pt)
 OPTION_REF_HEADING = "## Option reference (generated from --help)"
 APPENDIX_ID = "appendix-help"
@@ -102,7 +105,7 @@ def slugify(text: str) -> str:
 
 
 def doc_files() -> list[Path]:
-    return sorted(DOCS.glob("[0-9][0-9]_*.md"))
+    return [DOCS / n for n in FRONT_DOCS] + sorted(DOCS.glob("[0-9][0-9]_*.md"))
 
 
 def prefix_of(path_or_name: str) -> str:
@@ -167,7 +170,7 @@ def rewrite_href(href: str, prefix: str, ids: set[str] | None = None) -> str:
     """Links between the docs become anchors inside the one guide."""
     if re.match(r"^[a-z]+:", href):
         return href
-    m = re.match(r"^(?:\./)?(\d\d_[^#/]+\.md)?(?:#(.*))?$", href)
+    m = re.match(r"^(?:\./)?(\d\d_[^#/]+\.md|[a-z_]+\.md)?(?:#(.*))?$", href)
     if not m:
         return href
     file, frag = m.group(1), m.group(2)
@@ -500,7 +503,7 @@ def cover_html(version: str, today: str, commit: str = "unknown", dirty: bool = 
 <div><b>Version:</b> v{version}</div>
 <div><b>Last updated:</b> {today}</div>
 <div><b>Git commit:</b> {built}</div>
-<div><b>Contents:</b> cheat sheet, docs 00 to 11, Appendix A (--help of every command), index</div>
+<div><b>Contents:</b> cheat sheet, big picture, recipes, beginner mistakes, docs 00 to 11, Appendix A (--help of every command), index</div>
 </div>
 <p class="small">Built from the Markdown files in <code>docs\\</code> by <code>python scripts\\build_docs_pdf.py</code>.
 The Markdown files are the source: edit them, then build this guide again.</p>
@@ -1099,7 +1102,7 @@ def build(out_dir: Path, browser: str | None = None, pdf: bool = True, tests: bo
                 found, n = dest_pages(body)
                 texts = page_texts(body)
                 new = {h: found[h] for _, h, _ in toc_entries if h in found}
-                first = found.get("d00", 1)
+                first = found.get(chapters[0].prefix, 1)
                 last = min(found.get(APPENDIX_ID, n + 1), found.get(INDEX_ID, n + 1)) - 1
                 new_terms = find_terms(texts, terms, first, last)
                 if new == pages and new_terms == found_terms:

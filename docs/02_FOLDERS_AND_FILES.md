@@ -30,7 +30,7 @@ Main_content\
 ├── .env                         YOUR settings and secret keys. Never committed (in .gitignore).
 ├── .gitignore                   files git must ignore (.env, .venv, runs\*, fonts, big folders)
 ├── pytest.ini                   test settings: tests live in tests\, quiet output
-├── requirements.txt             packages for paattu's .venv (CPU only, about 300 MB)
+├── requirements.txt             packages for paattu's .venv (CPU only; .venv is about 650 MB)
 ├── requirements-gpu.txt         optional: demucs for --stems (large download)
 ├── .venv\                       paattu's own Python environment. Not committed.
 ├── .idea\                       PyCharm project settings. Not committed.
@@ -68,7 +68,7 @@ Main_content\
 ├── scripts\
 │   ├── build_colab_notebook.py  rebuilds acestep_colab.ipynb from colab_generate.py
 │   ├── gen_command_docs.py      rewrites the option reference in docs\03_COMMANDS.md from --help
-│   ├── build_docs_pdf.py        builds docs\paattu-studio-guide.pdf and .html from docs 00-11
+│   ├── build_docs_pdf.py        builds docs\paattu-studio-guide.pdf and .html from all the docs
 │   └── vendor\mermaid.min.js    draws the diagrams for build_docs_pdf.py (MIT, offline copy)
 │
 ├── presets\                     music styles, one YAML file each (see 05_BRIEFS_PRESETS_LYRICS.md)
@@ -79,7 +79,9 @@ Main_content\
 │   ├── example_birthday.yaml        Priya's 25th birthday (birthday preset, Tamil)
 │   ├── example_love.yaml            Karthik, wedding anniversary (love preset, Tamil only, full length)
 │   ├── example_creator_intro.yaml   "Chennai Kitchen" channel intro (Tamil, 15 s)
-│   └── example_instrumental.yaml    "Temple Morning Reel" background music (no vocals)
+│   ├── example_instrumental.yaml    "Temple Morning Reel" background music (no vocals)
+│   ├── birthday-divya.yaml          your real Tamil order (run 115951)
+│   └── melody-dilshani.yaml         your real English song (run 220007; language: tanglish, 105 bpm)
 │
 ├── templates\lyrics\            style samples added to the lyrics prompt (tone only, never copied)
 │   └── birthday.txt  love.txt  family.txt  creator.txt
@@ -95,7 +97,12 @@ Main_content\
 │
 ├── runs\                        one folder per song. Not committed (only .gitkeep).
 ├── tests\                       pytest tests (see 07_CODE_GUIDE.md)
-└── docs\                        these documents (00 to 11, Markdown)
+└── docs\                        these documents (Markdown)
+    ├── big_picture.md           how the whole program works, in plain words
+    ├── recipes.md               copy-paste steps for every daily job
+    ├── beginner_mistakes.md     what you see, why, and the fix
+    ├── cheat_sheet.md           the one-page summary
+    ├── 00_... to 11_...         the detailed docs
     ├── README.md                what is in docs\ and how to rebuild the PDF
     ├── paattu-studio-guide.pdf  the complete guide in one PDF. Built; don't edit by hand.
     └── paattu-studio-guide.html the same guide as one web page. Built; don't edit by hand.
@@ -105,7 +112,7 @@ Main_content\
 
 ## Inside a run folder
 
-Example: `runs\20261218-115951_birthday-divya\`. The name is the **date and time** the run was made (2026-12-18, 11:59:51), then the preset and the name. The time part, `115951`, is the run's **short id**: commands accept it in place of the whole name, and paattu shows it in big digits when you paste lyrics, so you open the right folder.
+Example: `runs\20261218-115951_birthday-divya\`. The name is the **date and time** the run was made (2026-12-18, 11:59:51), then the preset and the name. The time part, `115951`, is the run's **short id**: commands accept it in place of the whole name, and paattu shows it in big digits when you paste lyrics, so you open the right folder. For a simple tree of a whole run, see [Where every file is](big_picture.md#where-every-file-is).
 
 "Who writes it" names the command that creates or changes the file.
 

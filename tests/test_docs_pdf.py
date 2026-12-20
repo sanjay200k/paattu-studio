@@ -28,6 +28,17 @@ def test_doc_links_become_anchors():
     assert b.rewrite_href("#option-reference-generated-from---help", "d03") == f"#{b.APPENDIX_ID}"
 
 
+def test_beginner_chapters_come_first_and_links_to_them_work():
+    b = load_builder()
+    names = [p.name for p in b.doc_files()]
+    assert names[:4] == ["big_picture.md", "recipes.md", "beginner_mistakes.md", "00_START_HERE.md"]
+    assert all(p.exists() for p in b.doc_files())
+    prefixes = [b.prefix_of(n) for n in [*names, "cheat_sheet.md"]]
+    assert len(set(prefixes)) == len(prefixes), "two chapters would share their link ids"
+    assert b.rewrite_href("recipes.md#make-an-english-song", "d00") == "#dre-make-an-english-song"
+    assert b.rewrite_href("cheat_sheet.md", "d00") == "#dch"
+
+
 def test_secret_scan_finds_keys_but_not_fonts():
     b = load_builder()
     fake = "gsk_" + "A1b2C3d4E5f6G7h8"
